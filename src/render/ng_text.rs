@@ -150,23 +150,22 @@ impl GuideRenderStyle<'_> {
     }
 
     /// Compute `(foreground, background, underline, use_bold_font)` for a given `TextStyle`.
+    ///
+    /// Note: The full-width highlight bar for `row_selected` is painted once by `guide_view`
+    /// as a uniform rectangle across the entire row. Leaving span backgrounds `TRANSPARENT`
+    /// when they match the row background avoids `TextFormat::background`'s padded text-run
+    /// rect making the highlight look thicker under characters than past the end of the line.
     pub fn resolve_style(
         &self,
         style: TextStyle,
         row_selected: bool,
     ) -> (Color32, Color32, bool, bool) {
-        let base_bg = if row_selected {
-            self.selected_row_background()
-        } else {
-            Color32::TRANSPARENT
-        };
+        let base_bg = Color32::TRANSPARENT;
 
-        if self.classic_dos {
+        let (fg, mut bg, underline, bold) = if self.classic_dos {
             let r = self.classic_roles;
             let role_bg = |bg_slot: u8| {
-                if row_selected {
-                    base_bg
-                } else if bg_slot == r.normal_bg {
+                if row_selected || bg_slot == r.normal_bg {
                     Color32::TRANSPARENT
                 } else {
                     self.palette.color(bg_slot)
@@ -230,7 +229,19 @@ impl GuideRenderStyle<'_> {
                     (fg, bg, false, false)
                 }
             }
+        };
+
+        // Avoid redundant span background fill when it matches the underlying row/canvas fill.
+        let underlying_bg = if row_selected {
+            self.selected_row_background()
+        } else {
+            self.canvas_background()
+        };
+        if bg == underlying_bg {
+            bg = Color32::TRANSPARENT;
         }
+
+        (fg, bg, underline, bold)
     }
 }
 
