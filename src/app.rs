@@ -1356,8 +1356,8 @@ impl GuidesApp {
             let title = self
                 .instances
                 .get(&instance_id)
-                .map(|s| format!("{} — guides", s.display_title()))
-                .unwrap_or_else(|| "guides".to_string());
+                .map(|s| format!("{} — Guides", s.display_title()))
+                .unwrap_or_else(|| "Guides".to_string());
 
             let mut builder = ViewportBuilder::default()
                 .with_title(title)

@@ -11,7 +11,7 @@ fn main() -> eframe::Result {
     let native_options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_app_id("org.davep.guides")
-            .with_title("guides — Norton Guide Reader")
+            .with_title("Guides")
             .with_inner_size([1180.0, 780.0])
             .with_min_inner_size([640.0, 440.0])
             .with_drag_and_drop(true),
@@ -19,7 +19,7 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "guides",
+        "Guides",
         native_options,
         Box::new(move |cc| Ok(Box::new(GuidesApp::new(cc, initial_files)))),
     )

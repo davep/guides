@@ -224,9 +224,10 @@ impl MacMenuBar {
     pub fn new(ctx: &egui::Context) -> Self {
         let root = Menu::new();
 
-        // 1. App menu ("guides")
-        let app_menu = Submenu::new("guides", true);
-        let item_about = MenuItem::with_id(ID_ABOUT, "About guides & Shortcuts…", true, None);
+        // 1. App menu (initialized with "" so setting "Guides" after `init_for_nsapp`
+        // bypasses AppKit's `isEqualToString:` no-op and overrides the binary name).
+        let app_menu = Submenu::new("", true);
+        let item_about = MenuItem::with_id(ID_ABOUT, "About Guides & Shortcuts…", true, None);
         let item_prefs = MenuItem::with_id(
             ID_PREFERENCES,
             "Preferences…",
@@ -235,7 +236,7 @@ impl MacMenuBar {
         );
         let item_quit = MenuItem::with_id(
             ID_QUIT,
-            "Quit guides",
+            "Quit Guides",
             true,
             Some(Accelerator::new(Modifiers::META, Code::KeyQ)),
         );
@@ -488,8 +489,10 @@ impl MacMenuBar {
             &help_menu,
         ]);
 
-        // Attach to NSApp and register standard macOS Window & Help menus.
+        // Attach to NSApp, then set the app menu title to "Guides" (forcing AppKit
+        // to replace the unbundled executable name) and register Window & Help menus.
         root.init_for_nsapp();
+        app_menu.set_text("Guides");
         window_menu.set_as_windows_menu_for_nsapp();
         help_menu.set_as_help_menu_for_nsapp();
 
