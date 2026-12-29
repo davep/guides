@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Guides
+GenericName=Guide Reader
+Comment=Cross-platform GUI Norton Guide (.ng) reader
+Exec=guides %F
+Icon=org.davep.guides
+Terminal=false
+Categories=Utility;Documentation;Development;
+StartupNotify=true
+StartupWMClass=org.davep.guides

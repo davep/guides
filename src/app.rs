@@ -1407,6 +1407,7 @@ impl GuidesApp {
                 .unwrap_or_else(|| "Guides".to_string());
 
             let mut builder = ViewportBuilder::default()
+                .with_app_id(crate::icon::APP_ID)
                 .with_title(title)
                 .with_min_inner_size([480.0, 360.0]);
 

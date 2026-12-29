@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod guide_engine;
+pub mod icon;
 pub mod render;
 pub mod search;
 pub mod storage;

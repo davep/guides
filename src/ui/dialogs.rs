@@ -35,6 +35,7 @@ pub struct DialogState {
     pub preferences_open: bool,
     pub bookmark: Option<BookmarkDialogMode>,
     pub about_open: bool,
+    app_icon_texture: Option<egui::TextureHandle>,
 }
 
 impl DialogState {
@@ -86,7 +87,7 @@ pub fn show_dialogs(
         actions,
     );
     show_bookmark_dialog(ctx, &mut dialogs.bookmark, bookmarks, actions);
-    show_about_dialog(ctx, &mut dialogs.about_open);
+    show_about_dialog(ctx, &mut dialogs.about_open, &mut dialogs.app_icon_texture);
 }
 
 fn show_credits_dialog(
@@ -597,10 +598,15 @@ fn show_bookmark_dialog(
     }
 }
 
-fn show_about_dialog(ctx: &Context, open: &mut bool) {
+fn show_about_dialog(
+    ctx: &Context,
+    open: &mut bool,
+    app_icon_texture: &mut Option<egui::TextureHandle>,
+) {
     if !*open {
         return;
     }
+    let texture = app_icon_texture.get_or_insert_with(|| crate::icon::load_app_icon_texture(ctx));
     Window::new("About Guides")
         .id(egui::Id::unique("about_dialog"))
         .open(open)
@@ -609,12 +615,21 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
         .default_width(500.0)
         .default_height(520.0)
         .show(ctx, |ui| {
-            ui.heading("Guides");
-            ui.label("Cross-platform GUI Norton Guide (.ng) reader");
-            ui.weak(format!(
-                "Version {} • Built with Rust, egui, and norton-guide",
-                env!("CARGO_PKG_VERSION")
-            ));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Image::new(egui::load::SizedTexture::from_handle(texture))
+                        .fit_to_exact_size(egui::vec2(56.0, 56.0)),
+                );
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    ui.heading("Guides");
+                    ui.label("Cross-platform GUI Norton Guide (.ng) reader");
+                    ui.weak(format!(
+                        "Version {} • Built with Rust, egui, and norton-guide",
+                        env!("CARGO_PKG_VERSION")
+                    ));
+                });
+            });
             ui.add_space(8.0);
             ui.separator();
             ScrollArea::vertical().show(ui, |ui| {
