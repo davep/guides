@@ -12,6 +12,17 @@ on:
       - "Cargo.lock"
       - "build.rs"
       - ".github/workflows/ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "assets/**"
+      - "packaging/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 permissions:
