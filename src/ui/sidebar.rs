@@ -109,23 +109,28 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
     });
 
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut directory.filter)
-                .desired_width(ui.available_width() - 28.0)
-                .hint_text("Filter guides..."),
-        );
-        if resp.changed() {
-            actions.push(AppAction::MarkDirty);
-        }
-        if ui
-            .add_enabled(!directory.filter.is_empty(), egui::Button::new("✕"))
-            .clicked()
-        {
-            directory.filter.clear();
-            actions.push(AppAction::MarkDirty);
-        }
-    });
+    let filter_row_size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(
+        filter_row_size,
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            if ui
+                .add_enabled(!directory.filter.is_empty(), egui::Button::new("✕"))
+                .clicked()
+            {
+                directory.filter.clear();
+                actions.push(AppAction::MarkDirty);
+            }
+            let field_width = ui.available_width().max(40.0);
+            let resp = ui.add_sized(
+                [field_width, ui.spacing().interact_size.y],
+                egui::TextEdit::singleline(&mut directory.filter).hint_text("Filter guides..."),
+            );
+            if resp.changed() {
+                actions.push(AppAction::MarkDirty);
+            }
+        },
+    );
     ui.separator();
 
     let entries: Vec<_> = directory
@@ -166,67 +171,70 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
         .id_salt("guide_dir_list")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for (title, filename, path, exists) in entries {
-                let label_text = if exists {
-                    RichText::new(&title)
-                } else {
-                    RichText::new(format!("{title} (missing)"))
-                        .color(Color32::from_rgb(220, 130, 80))
-                };
+            ui.set_min_width(0.0);
+            ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                for (title, filename, path, exists) in entries {
+                    let label_text = if exists {
+                        RichText::new(&title)
+                    } else {
+                        RichText::new(format!("{title} (missing)"))
+                            .color(Color32::from_rgb(220, 130, 80))
+                    };
 
-                let resp = ui
-                    .selectable_label(false, label_text)
-                    .on_hover_text(format!("{filename}\n{}", path.display()));
+                    let resp = ui
+                        .add(egui::Button::selectable(false, label_text).truncate())
+                        .on_hover_text(format!("{filename}\n{}", path.display()));
 
-                if resp.clicked() {
-                    let new_tab = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                    actions.push(AppAction::OpenGuide {
-                        path: path.clone(),
-                        offset: None,
-                        line: None,
-                        force_new_tab: new_tab,
+                    if resp.clicked() {
+                        let new_tab = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+                        actions.push(AppAction::OpenGuide {
+                            path: path.clone(),
+                            offset: None,
+                            line: None,
+                            force_new_tab: new_tab,
+                        });
+                    }
+
+                    resp.context_menu(|ui| {
+                        if ui.button("Open").clicked() {
+                            actions.push(AppAction::OpenGuide {
+                                path: path.clone(),
+                                offset: None,
+                                line: None,
+                                force_new_tab: false,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Open in New Tab").clicked() {
+                            actions.push(AppAction::OpenGuide {
+                                path: path.clone(),
+                                offset: None,
+                                line: None,
+                                force_new_tab: true,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Open in New Window").clicked() {
+                            actions.push(AppAction::OpenGuideInNewWindow {
+                                path: path.clone(),
+                                offset: None,
+                                line: None,
+                            });
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Guide Credits...").clicked() {
+                            actions.push(AppAction::ShowCreditsForPath(path.clone()));
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Remove from Directory").clicked() {
+                            actions.push(AppAction::RemoveFromDirectory(path.clone()));
+                            ui.close();
+                        }
                     });
                 }
-
-                resp.context_menu(|ui| {
-                    if ui.button("Open").clicked() {
-                        actions.push(AppAction::OpenGuide {
-                            path: path.clone(),
-                            offset: None,
-                            line: None,
-                            force_new_tab: false,
-                        });
-                        ui.close();
-                    }
-                    if ui.button("Open in New Tab").clicked() {
-                        actions.push(AppAction::OpenGuide {
-                            path: path.clone(),
-                            offset: None,
-                            line: None,
-                            force_new_tab: true,
-                        });
-                        ui.close();
-                    }
-                    if ui.button("Open in New Window").clicked() {
-                        actions.push(AppAction::OpenGuideInNewWindow {
-                            path: path.clone(),
-                            offset: None,
-                            line: None,
-                        });
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Guide Credits...").clicked() {
-                        actions.push(AppAction::ShowCreditsForPath(path.clone()));
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Remove from Directory").clicked() {
-                        actions.push(AppAction::RemoveFromDirectory(path.clone()));
-                        ui.close();
-                    }
-                });
-            }
+            });
         });
 }
 
@@ -251,23 +259,28 @@ fn show_bookmarks_tab(
     });
 
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let resp = ui.add(
-            egui::TextEdit::singleline(&mut bookmarks.filter)
-                .desired_width(ui.available_width() - 28.0)
-                .hint_text("Filter bookmarks..."),
-        );
-        if resp.changed() {
-            actions.push(AppAction::MarkDirty);
-        }
-        if ui
-            .add_enabled(!bookmarks.filter.is_empty(), egui::Button::new("✕"))
-            .clicked()
-        {
-            bookmarks.filter.clear();
-            actions.push(AppAction::MarkDirty);
-        }
-    });
+    let filter_row_size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(
+        filter_row_size,
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            if ui
+                .add_enabled(!bookmarks.filter.is_empty(), egui::Button::new("✕"))
+                .clicked()
+            {
+                bookmarks.filter.clear();
+                actions.push(AppAction::MarkDirty);
+            }
+            let field_width = ui.available_width().max(40.0);
+            let resp = ui.add_sized(
+                [field_width, ui.spacing().interact_size.y],
+                egui::TextEdit::singleline(&mut bookmarks.filter).hint_text("Filter bookmarks..."),
+            );
+            if resp.changed() {
+                actions.push(AppAction::MarkDirty);
+            }
+        },
+    );
     ui.separator();
 
     let items: Vec<_> = bookmarks.filtered().into_iter().cloned().collect();
@@ -287,63 +300,66 @@ fn show_bookmarks_tab(
         .id_salt("bookmarks_list")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for bm in items {
-                let resp = ui
-                    .selectable_label(false, RichText::new(&bm.name))
-                    .on_hover_text(format!(
-                        "{}\nOffset: 0x{:X}\n{}",
-                        bm.guide_title,
-                        bm.entry_offset,
-                        bm.guide_path.display()
-                    ));
+            ui.set_min_width(0.0);
+            ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                for bm in items {
+                    let resp = ui
+                        .add(egui::Button::selectable(false, RichText::new(&bm.name)).truncate())
+                        .on_hover_text(format!(
+                            "{}\nOffset: 0x{:X}\n{}",
+                            bm.guide_title,
+                            bm.entry_offset,
+                            bm.guide_path.display()
+                        ));
 
-                if resp.clicked() {
-                    let new_tab = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                    actions.push(AppAction::OpenGuide {
-                        path: bm.guide_path.clone(),
-                        offset: Some(bm.entry_offset),
-                        line: bm.line_index,
-                        force_new_tab: new_tab,
+                    if resp.clicked() {
+                        let new_tab = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+                        actions.push(AppAction::OpenGuide {
+                            path: bm.guide_path.clone(),
+                            offset: Some(bm.entry_offset),
+                            line: bm.line_index,
+                            force_new_tab: new_tab,
+                        });
+                    }
+
+                    resp.context_menu(|ui| {
+                        if ui.button("Open").clicked() {
+                            actions.push(AppAction::OpenGuide {
+                                path: bm.guide_path.clone(),
+                                offset: Some(bm.entry_offset),
+                                line: bm.line_index,
+                                force_new_tab: false,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Open in New Tab").clicked() {
+                            actions.push(AppAction::OpenGuide {
+                                path: bm.guide_path.clone(),
+                                offset: Some(bm.entry_offset),
+                                line: bm.line_index,
+                                force_new_tab: true,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Open in New Window").clicked() {
+                            actions.push(AppAction::OpenGuideInNewWindow {
+                                path: bm.guide_path.clone(),
+                                offset: Some(bm.entry_offset),
+                                line: bm.line_index,
+                            });
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Rename...").clicked() {
+                            actions.push(AppAction::PromptRenameBookmark(bm.id));
+                            ui.close();
+                        }
+                        if ui.button("Delete").clicked() {
+                            actions.push(AppAction::DeleteBookmark(bm.id));
+                            ui.close();
+                        }
                     });
                 }
-
-                resp.context_menu(|ui| {
-                    if ui.button("Open").clicked() {
-                        actions.push(AppAction::OpenGuide {
-                            path: bm.guide_path.clone(),
-                            offset: Some(bm.entry_offset),
-                            line: bm.line_index,
-                            force_new_tab: false,
-                        });
-                        ui.close();
-                    }
-                    if ui.button("Open in New Tab").clicked() {
-                        actions.push(AppAction::OpenGuide {
-                            path: bm.guide_path.clone(),
-                            offset: Some(bm.entry_offset),
-                            line: bm.line_index,
-                            force_new_tab: true,
-                        });
-                        ui.close();
-                    }
-                    if ui.button("Open in New Window").clicked() {
-                        actions.push(AppAction::OpenGuideInNewWindow {
-                            path: bm.guide_path.clone(),
-                            offset: Some(bm.entry_offset),
-                            line: bm.line_index,
-                        });
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Rename...").clicked() {
-                        actions.push(AppAction::PromptRenameBookmark(bm.id));
-                        ui.close();
-                    }
-                    if ui.button("Delete").clicked() {
-                        actions.push(AppAction::DeleteBookmark(bm.id));
-                        ui.close();
-                    }
-                });
-            }
+            });
         });
 }
