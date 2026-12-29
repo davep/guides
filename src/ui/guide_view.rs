@@ -48,6 +48,17 @@ impl InEntryFindState {
     }
 }
 
+/// How the entry scroll area should bring `selected_line` into view on the next frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollTarget {
+    #[default]
+    None,
+    /// Scroll minimally so the selected line is visible (Arrow / PgUp / PgDn / Home / End).
+    Nearest,
+    /// Center the selected line in the viewport (Find match / Bookmark / Search result jump).
+    Center,
+}
+
 /// Complete runtime state for one open Norton Guide tab or detached OS window.
 pub struct GuideTabState {
     pub id: GuideInstanceId,
@@ -58,7 +69,10 @@ pub struct GuideTabState {
     pub selected_line: Option<usize>,
     pub scroll_offset: Vec2,
     pub pending_scroll_restore: Option<Vec2>,
-    pub scroll_to_selected: bool,
+    pub scroll_target: ScrollTarget,
+    /// Last measured visible row count and row height (used for PageUp / PageDown).
+    visible_rows: usize,
+    row_height: f32,
     pub history: NavHistory,
     pub find: InEntryFindState,
     /// Keeps track of the last rendered entry offset so find highlights stay synced.
@@ -82,7 +96,13 @@ impl GuideTabState {
             selected_line: line,
             scroll_offset: Vec2::ZERO,
             pending_scroll_restore: None,
-            scroll_to_selected: line.is_some(),
+            scroll_target: if line.is_some() {
+                ScrollTarget::Center
+            } else {
+                ScrollTarget::None
+            },
+            visible_rows: 20,
+            row_height: 18.0,
             history: NavHistory::new(),
             find: InEntryFindState::default(),
             last_matched_offset: None,
@@ -102,7 +122,9 @@ impl GuideTabState {
             selected_line: snap.selected_line,
             scroll_offset: Vec2::new(snap.scroll_x, snap.scroll_y),
             pending_scroll_restore: Some(Vec2::new(snap.scroll_x, snap.scroll_y)),
-            scroll_to_selected: false,
+            scroll_target: ScrollTarget::None,
+            visible_rows: 20,
+            row_height: 18.0,
             history: snap.history,
             find: InEntryFindState::from_snapshot(snap.find),
             last_matched_offset: None,
@@ -200,7 +222,7 @@ impl GuideTabState {
                 && line < entry.lines.len()
             {
                 self.selected_line = Some(line);
-                self.scroll_to_selected = true;
+                self.scroll_target = ScrollTarget::Center;
             }
             return true;
         }
@@ -221,7 +243,11 @@ impl GuideTabState {
                 self.selected_line = line;
                 self.scroll_offset = Vec2::ZERO;
                 self.pending_scroll_restore = Some(Vec2::ZERO);
-                self.scroll_to_selected = target_line.is_some();
+                self.scroll_target = if target_line.is_some() {
+                    ScrollTarget::Center
+                } else {
+                    ScrollTarget::None
+                };
                 self.last_matched_offset = None;
                 self.load_error = None;
                 true
@@ -327,7 +353,7 @@ impl GuideTabState {
                 if !self.find.matches.is_empty() {
                     self.find.active_match = Some(0);
                     self.selected_line = Some(self.find.matches[0].line_index);
-                    self.scroll_to_selected = true;
+                    self.scroll_target = ScrollTarget::Center;
                 }
             }
             Err(err) => {
@@ -351,7 +377,7 @@ impl GuideTabState {
         };
         self.find.active_match = Some(next);
         self.selected_line = Some(self.find.matches[next].line_index);
-        self.scroll_to_selected = true;
+        self.scroll_target = ScrollTarget::Center;
     }
 
     pub fn find_prev(&mut self, prefer_short_bol: bool) {
@@ -370,7 +396,19 @@ impl GuideTabState {
         };
         self.find.active_match = Some(prev);
         self.selected_line = Some(self.find.matches[prev].line_index);
-        self.scroll_to_selected = true;
+        self.scroll_target = ScrollTarget::Center;
+    }
+
+    fn first_visible_line(&self) -> usize {
+        if self.row_height > 0.0 {
+            (self.scroll_offset.y / self.row_height).floor().max(0.0) as usize
+        } else {
+            0
+        }
+    }
+
+    fn page_step(&self) -> isize {
+        self.visible_rows.saturating_sub(1).max(1) as isize
     }
 
     /// Move selection up or down by `delta` lines.
@@ -382,10 +420,47 @@ impl GuideTabState {
             return;
         }
         let max_idx = entry.lines.len() - 1;
-        let current = self.selected_line.unwrap_or(0) as isize;
+        let current =
+            self.selected_line
+                .unwrap_or_else(|| self.first_visible_line().min(max_idx)) as isize;
         let next = (current + delta).clamp(0, max_idx as isize) as usize;
         self.selected_line = Some(next);
-        self.scroll_to_selected = true;
+        self.scroll_target = ScrollTarget::Nearest;
+    }
+
+    /// Jump to the first line of the current entry (`Home`).
+    pub fn select_first_line(&mut self) {
+        let Some(entry) = &self.current_entry else {
+            return;
+        };
+        if entry.lines.is_empty() {
+            return;
+        }
+        self.selected_line = Some(0);
+        self.pending_scroll_restore = Some(Vec2::new(self.scroll_offset.x, 0.0));
+        self.scroll_target = ScrollTarget::Nearest;
+    }
+
+    /// Jump to the last line of the current entry (`End`).
+    pub fn select_last_line(&mut self) {
+        let Some(entry) = &self.current_entry else {
+            return;
+        };
+        if entry.lines.is_empty() {
+            return;
+        }
+        self.selected_line = Some(entry.lines.len() - 1);
+        self.scroll_target = ScrollTarget::Nearest;
+    }
+
+    /// Move up by one viewport page (`PageUp`).
+    pub fn page_up(&mut self) {
+        self.move_selection(-self.page_step());
+    }
+
+    /// Move down by one viewport page (`PageDown`).
+    pub fn page_down(&mut self) {
+        self.move_selection(self.page_step());
     }
 
     /// Activate the currently selected line if it is a Short-entry link.
@@ -669,6 +744,7 @@ pub fn show_guide_view(
                 .inner_margin(Margin::symmetric(10, 6)),
         )
         .show(ui, |ui| {
+            let viewport_height = ui.available_height();
             let mut scroll_area = ScrollArea::both()
                 .id_salt(("guide_entry_scroll", tab.id))
                 .auto_shrink([false, false]);
@@ -724,15 +800,26 @@ pub fn show_guide_view(
                         galley.size().x.max(min_row_width),
                         galley.size().y.max(config.font_size + 2.0),
                     );
+                    if line_idx == 0 && row_size.y > 0.0 {
+                        tab.row_height = row_size.y;
+                        tab.visible_rows = (viewport_height / row_size.y).floor().max(1.0) as usize;
+                    }
 
                     let (rect, response) = ui.allocate_exact_size(row_size, Sense::click());
 
                     if is_selected {
                         ui.painter()
                             .rect_filled(rect, 0.0, render_style.selected_row_background());
-                        if tab.scroll_to_selected {
-                            response.scroll_to_me(Some(egui::Align::Center));
-                            tab.scroll_to_selected = false;
+                        match tab.scroll_target {
+                            ScrollTarget::None => {}
+                            ScrollTarget::Nearest => {
+                                response.scroll_to_me(None);
+                                tab.scroll_target = ScrollTarget::None;
+                            }
+                            ScrollTarget::Center => {
+                                response.scroll_to_me(Some(egui::Align::Center));
+                                tab.scroll_target = ScrollTarget::None;
+                            }
                         }
                     } else if response.hovered() && line.link_offset.is_some() {
                         ui.painter()
@@ -975,5 +1062,70 @@ fn sanitize_filename(name: &str) -> String {
         "entry".to_string()
     } else {
         cleaned
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::guide_engine::EntryLine;
+    use norton_guide::entry::parent::EntryParent;
+
+    fn sample_tab_with_lines(count: usize, visible_rows: usize) -> GuideTabState {
+        let lines = (0..count)
+            .map(|i| EntryLine::new(format!("Line {i}"), None))
+            .collect();
+        GuideTabState {
+            id: GuideInstanceId(1),
+            path: PathBuf::from("test.ng"),
+            handle: None,
+            load_error: None,
+            current_entry: Some(LoadedEntry {
+                offset: 0,
+                kind: EntryKind::Long,
+                previous: None,
+                next: None,
+                parent: EntryParent::default(),
+                lines,
+                see_also: Vec::new(),
+            }),
+            selected_line: Some(0),
+            scroll_offset: Vec2::ZERO,
+            pending_scroll_restore: None,
+            scroll_target: ScrollTarget::None,
+            visible_rows,
+            row_height: 18.0,
+            history: NavHistory::new(),
+            find: InEntryFindState::default(),
+            last_matched_offset: None,
+        }
+    }
+
+    #[test]
+    fn home_end_page_up_and_page_down_clamp_and_step_by_visible_rows() {
+        let mut tab = sample_tab_with_lines(50, 10);
+
+        tab.page_down();
+        assert_eq!(tab.selected_line, Some(9)); // step = visible_rows - 1
+        assert_eq!(tab.scroll_target, ScrollTarget::Nearest);
+
+        tab.page_down();
+        assert_eq!(tab.selected_line, Some(18));
+
+        tab.select_last_line();
+        assert_eq!(tab.selected_line, Some(49));
+
+        tab.page_down();
+        assert_eq!(tab.selected_line, Some(49)); // clamped at end
+
+        tab.page_up();
+        assert_eq!(tab.selected_line, Some(40));
+
+        tab.select_first_line();
+        assert_eq!(tab.selected_line, Some(0));
+        assert_eq!(tab.pending_scroll_restore, Some(Vec2::ZERO));
+
+        tab.page_up();
+        assert_eq!(tab.selected_line, Some(0)); // clamped at start
     }
 }

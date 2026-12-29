@@ -165,6 +165,14 @@ pub fn handle_guide_shortcuts(
             if tab.go_home() {
                 dirty = true;
             }
+        } else if i.key_pressed(Key::Home) {
+            tab.select_first_line();
+        } else if i.key_pressed(Key::End) {
+            tab.select_last_line();
+        } else if i.key_pressed(Key::PageUp) {
+            tab.page_up();
+        } else if i.key_pressed(Key::PageDown) {
+            tab.page_down();
         } else if i.key_pressed(Key::ArrowUp) {
             tab.move_selection(-1);
         } else if i.key_pressed(Key::ArrowDown) {

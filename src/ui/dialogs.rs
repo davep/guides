@@ -508,6 +508,10 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
                         ("Esc / Backspace", "Up to parent entry"),
                         ("[ / ]", "Previous / Next entry in guide"),
                         ("Up / Down + Enter", "Select line / open Short entry link"),
+                        (
+                            "Home / End / PgUp / PgDn",
+                            "Jump to top / bottom / page up / page down",
+                        ),
                         ("Cmd/Ctrl + = / - / 0", "Zoom guide font size"),
                     ];
                     for (keys, desc) in shortcuts {
