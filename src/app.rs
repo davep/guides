@@ -95,6 +95,7 @@ impl GuidesApp {
 
         // Rebuild DockState and prune any dangling tab references.
         let mut dock_state = session.dock_layout.into_dock_state();
+        dock_state.translations.tab_context_menu.close_button = "Close Tab".to_string();
         let valid_ids: HashSet<GuideInstanceId> = instances.keys().copied().collect();
         dock_state.retain_tabs(|id| valid_ids.contains(id));
 

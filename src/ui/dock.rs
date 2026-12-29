@@ -63,10 +63,10 @@ impl TabViewer for GuideTabViewer<'_> {
             ui.close();
         }
         ui.separator();
-        if ui.button("Close Tab").clicked() {
-            self.actions.push(AppAction::CloseInstance(id));
-            ui.close();
-        }
+    }
+
+    fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {
+        false
     }
 
     fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
