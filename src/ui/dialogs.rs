@@ -166,6 +166,20 @@ fn show_preferences_dialog(
                         });
                         ui.end_row();
 
+                        ui.label("UI Font:");
+                        let ui_font_label = match font_catalog.system_ui_font_name() {
+                            Some(name) => format!("Use native platform UI font ({name})"),
+                            None => "Use native platform UI font".to_string(),
+                        };
+                        if ui
+                            .checkbox(&mut config.use_system_ui_font, ui_font_label)
+                            .changed()
+                        {
+                            appearance_changed = true;
+                            dirty = true;
+                        }
+                        ui.end_row();
+
                         ui.label("Entry Colour Scheme:");
                         if ui
                             .checkbox(

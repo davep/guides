@@ -17,7 +17,7 @@ use egui::{
 use egui_dock::{DockArea, DockState, NodePath, Style as DockStyle};
 
 use crate::guide_engine::GuideHandle;
-use crate::render::{FontCatalog, ThemeMode, apply_guide_font};
+use crate::render::{FontCatalog, ThemeMode, apply_guide_font, apply_platform_style};
 use crate::search::{SearchEvent, SearchManager, SearchRequest, SearchScope};
 #[cfg(not(target_os = "macos"))]
 use crate::storage::SidebarSide;
@@ -88,7 +88,13 @@ impl GuidesApp {
         let session: SessionState = read_json_or_default(&paths.session_file());
 
         let font_catalog = FontCatalog::load_system();
-        apply_guide_font(&cc.egui_ctx, &font_catalog, &config.font_family);
+        apply_guide_font(
+            &cc.egui_ctx,
+            &font_catalog,
+            &config.font_family,
+            config.use_system_ui_font,
+        );
+        apply_platform_style(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, config.theme);
 
         // Restore live GuideTabState instances from saved snapshots.
@@ -674,7 +680,13 @@ impl GuidesApp {
                 }
                 AppAction::ApplyAppearance => {
                     apply_theme(ctx, self.config.theme);
-                    apply_guide_font(ctx, &self.font_catalog, &self.config.font_family);
+                    apply_guide_font(
+                        ctx,
+                        &self.font_catalog,
+                        &self.config.font_family,
+                        self.config.use_system_ui_font,
+                    );
+                    apply_platform_style(ctx);
                     self.dirty = true;
                 }
             }

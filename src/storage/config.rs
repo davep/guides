@@ -25,6 +25,7 @@ pub struct AppConfig {
     pub classic_roles: ClassicColourRoles,
     pub font_family: String,
     pub font_size: f32,
+    pub use_system_ui_font: bool,
 
     pub sidebar_visible: bool,
     pub sidebar_side: SidebarSide,
@@ -64,6 +65,7 @@ impl Default for AppConfig {
             classic_roles: ClassicColourRoles::default(),
             font_family: BUNDLED_FONT_NAME.to_string(),
             font_size: 14.0,
+            use_system_ui_font: true,
             sidebar_visible: true,
             sidebar_side: SidebarSide::Left,
             sidebar_width: 260.0,
