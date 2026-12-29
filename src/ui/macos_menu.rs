@@ -227,7 +227,7 @@ impl MacMenuBar {
         // 1. App menu (initialized with "" so setting "Guides" after `init_for_nsapp`
         // bypasses AppKit's `isEqualToString:` no-op and overrides the binary name).
         let app_menu = Submenu::new("", true);
-        let item_about = MenuItem::with_id(ID_ABOUT, "About Guides & Shortcuts…", true, None);
+        let item_about = MenuItem::with_id(ID_ABOUT, "About Guides", true, None);
         let item_prefs = MenuItem::with_id(
             ID_PREFERENCES,
             "Preferences…",
@@ -474,7 +474,7 @@ impl MacMenuBar {
         let item_help_credits =
             MenuItem::with_id(ID_HELP_CREDITS, "Current Guide Credits…", false, None);
         let item_help_shortcuts =
-            MenuItem::with_id(ID_HELP_SHORTCUTS, "About & Keyboard Shortcuts…", true, None);
+            MenuItem::with_id(ID_HELP_SHORTCUTS, "Keyboard Shortcuts…", true, None);
         let _ = help_menu.append_items(&[&item_help_credits, &item_help_shortcuts]);
 
         let _ = root.append_items(&[

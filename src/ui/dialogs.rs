@@ -475,14 +475,14 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
     if !*open {
         return;
     }
-    Window::new("About guides")
+    Window::new("About Guides")
         .id(egui::Id::unique("about_dialog"))
         .open(open)
         .collapsible(false)
         .resizable(false)
         .default_width(440.0)
         .show(ctx, |ui| {
-            ui.heading("guides");
+            ui.heading("Guides");
             ui.label("Cross-platform GUI Norton Guide (.ng) reader");
             ui.weak(format!(
                 "Version {} • Built with Rust, egui, and norton-guide",
