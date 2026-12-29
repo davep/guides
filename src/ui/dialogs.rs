@@ -293,7 +293,7 @@ fn show_preferences_dialog(
                 if ui
                     .checkbox(
                         &mut config.short_entry_prefer_bol,
-                        "Prefer beginning-of-line hits when searching Short entries (WEG style)",
+                        "Prefer beginning-of-line hits when searching Short entries",
                     )
                     .changed()
                 {
