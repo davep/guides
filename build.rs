@@ -8,10 +8,7 @@ fn main() {
         let manifest_dir = std::path::PathBuf::from(
             std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"),
         );
-        let icon_path = manifest_dir
-            .join("assets")
-            .join("icons")
-            .join("guides.ico");
+        let icon_path = manifest_dir.join("assets").join("icons").join("guides.ico");
         let rc_path =
             std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR not set"))
                 .join("guides.rc");

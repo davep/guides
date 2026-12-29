@@ -33,10 +33,8 @@ pub fn viewport_icon() -> IconData {
 /// Upload the embedded application icon as an `egui` texture for in-app display (e.g. About dialog).
 pub fn load_app_icon_texture(ctx: &Context) -> TextureHandle {
     let icon = load_app_icon();
-    let image = ColorImage::from_rgba_unmultiplied(
-        [icon.width as usize, icon.height as usize],
-        &icon.rgba,
-    );
+    let image =
+        ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
     ctx.load_texture("guides_app_icon", image, TextureOptions::LINEAR)
 }
 

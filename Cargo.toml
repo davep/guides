@@ -2,11 +2,71 @@
 name = "guides"
 version = "0.0.1"
 edition = "2024"
+rust-version = "1.95"
 description = "Cross-platform GUI Norton Guide reader"
 authors = ["Dave Pearson"]
 license = "GPL-3.0-or-later"
 readme = "README.md"
 repository = "https://github.com/davep/guides"
+keywords = ["norton-guide", "gui", "egui", "dos", "documentation"]
+categories = ["gui", "development-tools"]
+exclude = [
+    ".github/",
+    "packaging/",
+    "scripts/",
+    "assets/icons/Guides.icns",
+    "assets/icons/icon-1024.png",
+    "assets/icons/hicolor/",
+]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[package.metadata.deb]
+maintainer = "Dave Pearson"
+copyright = "2026, Dave Pearson"
+license-file = ["LICENSE", "0"]
+extended-description = """\
+A cross-platform desktop GUI reader for Norton Guide (.ng) database files, \
+supporting classic DOS colours, modern light/dark themes, tabbed and split \
+panes, detached windows, guide directory management, bookmarks, and search."""
+depends = "$auto, libfontconfig1"
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/guides", "usr/bin/", "755"],
+    ["packaging/linux/org.davep.guides.desktop", "usr/share/applications/org.davep.guides.desktop", "644"],
+    ["packaging/linux/org.davep.guides.metainfo.xml", "usr/share/metainfo/org.davep.guides.metainfo.xml", "644"],
+    ["assets/icons/hicolor/16x16/apps/org.davep.guides.png", "usr/share/icons/hicolor/16x16/apps/org.davep.guides.png", "644"],
+    ["assets/icons/hicolor/32x32/apps/org.davep.guides.png", "usr/share/icons/hicolor/32x32/apps/org.davep.guides.png", "644"],
+    ["assets/icons/hicolor/48x48/apps/org.davep.guides.png", "usr/share/icons/hicolor/48x48/apps/org.davep.guides.png", "644"],
+    ["assets/icons/hicolor/128x128/apps/org.davep.guides.png", "usr/share/icons/hicolor/128x128/apps/org.davep.guides.png", "644"],
+    ["assets/icons/hicolor/256x256/apps/org.davep.guides.png", "usr/share/icons/hicolor/256x256/apps/org.davep.guides.png", "644"],
+    ["assets/icons/hicolor/512x512/apps/org.davep.guides.png", "usr/share/icons/hicolor/512x512/apps/org.davep.guides.png", "644"],
+    ["README.md", "usr/share/doc/guides/README.md", "644"],
+    ["assets/fonts/LICENSE-DejaVu.txt", "usr/share/doc/guides/LICENSE-DejaVu.txt", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/guides", dest = "/usr/bin/guides", mode = "755" },
+    { source = "packaging/linux/org.davep.guides.desktop", dest = "/usr/share/applications/org.davep.guides.desktop", mode = "644" },
+    { source = "packaging/linux/org.davep.guides.metainfo.xml", dest = "/usr/share/metainfo/org.davep.guides.metainfo.xml", mode = "644" },
+    { source = "assets/icons/hicolor/16x16/apps/org.davep.guides.png", dest = "/usr/share/icons/hicolor/16x16/apps/org.davep.guides.png", mode = "644" },
+    { source = "assets/icons/hicolor/32x32/apps/org.davep.guides.png", dest = "/usr/share/icons/hicolor/32x32/apps/org.davep.guides.png", mode = "644" },
+    { source = "assets/icons/hicolor/48x48/apps/org.davep.guides.png", dest = "/usr/share/icons/hicolor/48x48/apps/org.davep.guides.png", mode = "644" },
+    { source = "assets/icons/hicolor/128x128/apps/org.davep.guides.png", dest = "/usr/share/icons/hicolor/128x128/apps/org.davep.guides.png", mode = "644" },
+    { source = "assets/icons/hicolor/256x256/apps/org.davep.guides.png", dest = "/usr/share/icons/hicolor/256x256/apps/org.davep.guides.png", mode = "644" },
+    { source = "assets/icons/hicolor/512x512/apps/org.davep.guides.png", dest = "/usr/share/icons/hicolor/512x512/apps/org.davep.guides.png", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/guides/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/guides/LICENSE", mode = "644", doc = true },
+    { source = "assets/fonts/LICENSE-DejaVu.txt", dest = "/usr/share/licenses/guides/LICENSE-DejaVu.txt", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+fontconfig = "*"
 
 [dependencies]
 directories = "6.0.0"

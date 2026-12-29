@@ -1,0 +1,294 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-tag:
+    name: Verify tag and version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_tag: ${{ steps.version.outputs.is_tag }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Check Cargo.toml version against git tag
+        id: version
+        run: |
+          CRATE_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [[ -z "$CRATE_VERSION" ]]; then
+            echo "Could not read version from Cargo.toml" >&2
+            exit 1
+          fi
+          echo "version=$CRATE_VERSION" >> "$GITHUB_OUTPUT"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            EXPECTED_TAG="v${CRATE_VERSION}"
+            if [[ "${GITHUB_REF_NAME}" != "$EXPECTED_TAG" ]]; then
+              echo "Tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${CRATE_VERSION} (expected ${EXPECTED_TAG})" >&2
+              exit 1
+            fi
+            echo "is_tag=true" >> "$GITHUB_OUTPUT"
+            if [[ "${CRATE_VERSION}" == *-* ]]; then
+              echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-macos:
+    name: Build macOS (universal)
+    needs: verify-tag
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Ensure stable Rust toolchain with universal targets
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
+
+      - name: Validate macOS Info.plist
+        run: plutil -lint packaging/macos/Info.plist
+
+      - name: Build universal Guides.app and DMG
+        run: ./packaging/macos/bundle.sh --universal --dmg
+
+      - name: Verify bundle signature and DMG
+        run: |
+          codesign --verify --deep --strict target/bundle/Guides.app
+          lipo -info target/bundle/Guides.app/Contents/MacOS/guides
+          hdiutil verify "target/bundle/Guides-${{ needs.verify-tag.outputs.version }}-macos-universal.dmg"
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-universal
+          path: target/bundle/Guides-*.dmg
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    needs: verify-tag
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x86_64
+            appimagetool_sha256: e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            appimagetool_sha256: d6a061996de690434996c2a523eafedd0a23780aaf02d69ce364537e71607e94
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev \
+            libxkbcommon-dev \
+            pkg-config \
+            file \
+            rpm \
+            desktop-file-utils \
+            appstream
+
+      - name: Validate Linux desktop and AppStream metadata
+        run: |
+          desktop-file-validate packaging/linux/org.davep.guides.desktop
+          appstreamcli validate --no-net packaging/linux/org.davep.guides.metainfo.xml
+
+      - name: Ensure stable Rust toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Install pinned Cargo packagers
+        run: |
+          cargo install --locked cargo-deb --version 3.8.0
+          cargo install --locked cargo-generate-rpm --version 0.21.1
+
+      - name: Build .deb and .rpm packages
+        run: |
+          mkdir -p target/dist
+          cargo deb --no-build --output target/dist/
+          cargo generate-rpm
+          cp target/generate-rpm/*.rpm target/dist/
+
+      - name: Download and verify pinned appimagetool (1.9.1)
+        run: |
+          TOOL="/tmp/appimagetool-${{ matrix.arch }}.AppImage"
+          curl -fsSL \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ matrix.arch }}.AppImage" \
+            -o "$TOOL"
+          echo "${{ matrix.appimagetool_sha256 }}  $TOOL" | sha256sum -c -
+          chmod 755 "$TOOL"
+
+      - name: Build AppImage and release tarball
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          ./packaging/linux/build-appimage.sh "/tmp/appimagetool-${{ matrix.arch }}.AppImage"
+          ./packaging/linux/build-tarball.sh
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            target/dist/*.deb
+            target/dist/*.rpm
+            target/dist/*.AppImage
+            target/dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify-tag, build-macos, build-linux]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt and render Homebrew Cask
+        run: |
+          VERSION="${{ needs.verify-tag.outputs.version }}"
+          DMG_FILE="Guides-${VERSION}-macos-universal.dmg"
+
+          (
+            cd dist
+            sha256sum -- * | sort -k2 > SHA256SUMS.txt
+          )
+
+          DMG_SHA256="$(sha256sum "dist/${DMG_FILE}" | awk '{print $1}')"
+          sed \
+            -e "s/@VERSION@/${VERSION}/g" \
+            -e "s/@SHA256@/${DMG_SHA256}/g" \
+            packaging/homebrew/guides.rb.tmpl > dist/guides.rb
+
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload dry-run bundle summary (workflow_dispatch)
+        if: needs.verify-tag.outputs.is_tag != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-dry-run
+          path: |
+            dist/SHA256SUMS.txt
+            dist/guides.rb
+
+      - name: Attest build provenance for release artifacts
+        if: needs.verify-tag.outputs.is_tag == 'true'
+        uses: actions/attest-build-provenance@173725a1209d09b31e93730fe7f1ff3ec2cae742 # v2.2.0
+        with:
+          subject-path: |
+            dist/*.dmg
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.tar.gz
+
+      - name: Create GitHub Release
+        if: needs.verify-tag.outputs.is_tag == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ needs.verify-tag.outputs.version }}"
+          TAG="v${VERSION}"
+          PRERELEASE_FLAG=()
+          if [[ "${{ needs.verify-tag.outputs.is_prerelease }}" == "true" ]]; then
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+
+          cat > /tmp/release-notes.md <<EOF
+          ## Guides ${VERSION}
+
+          ### macOS (Universal: Apple Silicon & Intel)
+          - **Homebrew:** \`brew install --cask davep/tap/guides\`
+          - **Direct download:** Open \`Guides-${VERSION}-macos-universal.dmg\` and drag \`Guides.app\` to \`/Applications\`. Because this build is ad-hoc signed rather than Apple-notarized, clear quarantine once after copying:
+            \`\`\`sh
+            xattr -dr com.apple.quarantine /Applications/Guides.app
+            \`\`\`
+
+          ### Linux (\`x86_64\` and \`aarch64\`)
+          - **Debian / Ubuntu:** \`sudo apt install ./guides_${VERSION}_<arch>.deb\`
+          - **Fedora / RHEL / openSUSE:** \`sudo dnf install ./guides-${VERSION}*.<arch>.rpm\`
+          - **AppImage:** \`chmod +x Guides-${VERSION}-linux-<arch>.AppImage && ./Guides-${VERSION}-linux-<arch>.AppImage\`
+          - **Tarball:** Extract \`guides-${VERSION}-linux-<arch>.tar.gz\`, place \`guides\` on your \`PATH\`, and run \`./install-desktop.sh\`.
+
+          ### Verification
+          Checksums are provided in \`SHA256SUMS.txt\`. Build provenance can also be verified with the GitHub CLI:
+          \`\`\`sh
+          gh attestation verify <downloaded-file> --repo davep/guides
+          \`\`\`
+          EOF
+
+          gh release create "$TAG" dist/* \
+            --title "Guides ${VERSION}" \
+            --notes-file /tmp/release-notes.md \
+            "${PRERELEASE_FLAG[@]}"
+
+      - name: Update Homebrew Cask in davep/homebrew-tap
+        if: needs.verify-tag.outputs.is_tag == 'true' && needs.verify-tag.outputs.is_prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "${GH_TOKEN}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN is not configured; skipping davep/homebrew-tap update."
+            exit 0
+          fi
+
+          VERSION="${{ needs.verify-tag.outputs.version }}"
+          gh auth setup-git
+          gh repo clone davep/homebrew-tap /tmp/homebrew-tap
+          mkdir -p /tmp/homebrew-tap/Casks
+          cp dist/guides.rb /tmp/homebrew-tap/Casks/guides.rb
+
+          cd /tmp/homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet && [[ -z "$(git status --porcelain)" ]]; then
+            echo "Homebrew Cask is already up to date."
+            exit 0
+          fi
+
+          git add Casks/guides.rb
+          git commit -m "Update guides cask to ${VERSION}"
+          git push

@@ -1,0 +1,22 @@
+cask "guides" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/davep/guides/releases/download/v#{version}/Guides-#{version}-macos-universal.dmg"
+  name "Guides"
+  desc "Cross-platform GUI Norton Guide reader"
+  homepage "https://github.com/davep/guides"
+
+  app "Guides.app"
+
+  postflight do
+    system_command "/usr/bin/xattr",
+                   args: ["-dr", "com.apple.quarantine", "#{appdir}/Guides.app"],
+                   sudo: false
+  end
+
+  zap trash: [
+    "~/Library/Application Support/org.davep.guides",
+    "~/Library/Caches/org.davep.guides",
+  ]
+end

@@ -15,9 +15,94 @@ A cross-platform desktop GUI reader for Norton Guide (`.ng`) database files, wri
 - Persistent configuration and session restore (open tabs, split layout, detached windows, sidebar state, bookmarks, and directory).
 - Keyboard-driven navigation (`vi`/`less`-style keys) and native macOS menu bar integration.
 
-## Building and Running
+## Installation
 
-Requires a Rust toolchain supporting Edition 2024 (Rust 1.95 or later).
+Prebuilt releases for macOS (Universal: Apple Silicon and Intel) and Linux (`x86_64` and `aarch64`) are published on the [GitHub Releases](https://github.com/davep/guides/releases) page, along with `SHA256SUMS.txt` and GitHub build provenance attestations.
+
+### macOS
+
+#### Homebrew
+
+```sh
+brew install --cask davep/tap/guides
+```
+
+This installs `/Applications/Guides.app` and clears the macOS quarantine attribute during installation.
+
+#### Direct Download (`.dmg`)
+
+1. Download `Guides-<version>-macos-universal.dmg` from [GitHub Releases](https://github.com/davep/guides/releases).
+2. Open the disk image and drag `Guides.app` into `/Applications`.
+3. Release builds are ad-hoc signed rather than Apple-notarized, so macOS Gatekeeper will block the first launch of a browser-downloaded copy. Clear the quarantine attribute once:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Guides.app
+   ```
+
+   Alternatively, open it once via **System Settings -> Privacy & Security -> Open Anyway**.
+
+### Linux
+
+#### Debian, Ubuntu, Linux Mint, Pop!_OS (`.deb`)
+
+Download the `.deb` matching your architecture (`amd64` or `arm64`) and install:
+
+```sh
+sudo apt install ./guides_<version>_amd64.deb
+```
+
+This installs `/usr/bin/guides`, the `.desktop` launcher entry, AppStream metadata, and the `hicolor` icon sizes.
+
+#### Fedora, RHEL, openSUSE (`.rpm`)
+
+Download the `.rpm` matching your architecture (`x86_64` or `aarch64`) and install:
+
+```sh
+sudo dnf install ./guides-<version>-1.x86_64.rpm
+```
+
+#### AppImage
+
+Download the `.AppImage` matching your architecture (`x86_64` or `aarch64`) and run it directly:
+
+```sh
+chmod +x Guides-<version>-linux-x86_64.AppImage
+./Guides-<version>-linux-x86_64.AppImage
+```
+
+#### Tarball (`.tar.gz`)
+
+Download and extract `guides-<version>-linux-<arch>.tar.gz`, copy `guides` onto your `PATH` (for example `~/.local/bin/guides`), and run `./install-desktop.sh` from the extracted directory to install the `.desktop` entry and icons into `~/.local/share` (or pass `/usr/local/share` for a system-wide install).
+
+### Cargo (`cargo install`)
+
+Requires a Rust toolchain supporting Edition 2024 (Rust 1.95 or later). On Linux, also install `libfontconfig1-dev` and `pkg-config`.
+
+From crates.io (once published):
+
+```sh
+cargo install guides
+```
+
+Or directly from Git:
+
+```sh
+cargo install --git https://github.com/davep/guides
+```
+
+Note that `cargo install` places a standalone `guides` executable in `~/.cargo/bin/`. It embeds the fonts and runtime icon, and on macOS it runs without Gatekeeper quarantine, but it does not create `/Applications/Guides.app` on macOS or install `.desktop`/icon files on Linux.
+
+### Verifying Release Downloads
+
+Verify SHA-256 checksums against `SHA256SUMS.txt` from the release page, or verify GitHub build provenance with the GitHub CLI:
+
+```sh
+gh attestation verify <downloaded-file> --repo davep/guides
+```
+
+## Building and Packaging from Source
+
+Requires a Rust toolchain supporting Edition 2024 (Rust 1.95 or later). On Linux, install `libfontconfig1-dev`, `libxkbcommon-dev`, and `pkg-config`.
 
 Build and run:
 
@@ -37,13 +122,17 @@ Run tests:
 cargo test
 ```
 
-## Platform Packaging
+### Platform Packaging
 
-- **macOS:** Run `./packaging/macos/bundle.sh` to build and assemble `target/bundle/Guides.app` with `Info.plist` and `Guides.icns`.
-- **Linux:** Run `./packaging/linux/install-desktop.sh` to install `org.davep.guides.desktop` and the hicolor icon sizes into `~/.local/share` (pass a target share directory such as `/usr/local/share` for a system install).
+- **macOS:** Run `./packaging/macos/bundle.sh` to build an ad-hoc signed `target/bundle/Guides.app` for the host architecture. Pass `--universal` to build a universal (`arm64` + `x86_64`) bundle, and `--dmg` to also create `target/bundle/Guides-<version>-macos-<arch>.dmg`.
+- **Linux:**
+  - `./packaging/linux/install-desktop.sh [SHARE_DIR]` installs `org.davep.guides.desktop`, `org.davep.guides.metainfo.xml`, and `hicolor` icons (defaults to `~/.local/share`).
+  - `cargo deb` builds a `.deb` package and `cargo generate-rpm` builds an `.rpm` package using the metadata in `Cargo.toml`.
+  - `./packaging/linux/build-appimage.sh [APPIMAGETOOL_BIN]` builds an AppImage from `target/release/guides`.
+  - `./packaging/linux/build-tarball.sh` builds a release `.tar.gz` archive from `target/release/guides`.
 - **Windows:** `build.rs` automatically embeds `assets/icons/guides.ico` into `guides.exe` when building on Windows.
 
-If you replace `assets/icons/icon-1024.png`, run `./scripts/generate-icons.sh` (requires ImageMagick and Python 3) to regenerate the derived PNG, `.ico`, `.icns`, and hicolor icon files.
+If you replace `assets/icons/icon-1024.png`, run `./scripts/generate-icons.sh` (requires ImageMagick and Python 3) to regenerate the derived PNG, `.ico`, `.icns`, and `hicolor` icon files.
 
 ## Keyboard Shortcuts
 
@@ -96,5 +185,3 @@ Preferences (`config.json`) and data (`directory.json`, `bookmarks.json`, `sessi
 Licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE) for details.
 
 The bundled DejaVu Sans Mono fonts in `assets/fonts/` are distributed under their own license; see [assets/fonts/LICENSE-DejaVu.txt](assets/fonts/LICENSE-DejaVu.txt).
-
-[//]: # (README.md ends here)

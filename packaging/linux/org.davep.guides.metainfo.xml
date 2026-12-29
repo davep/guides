@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.davep.guides</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Guides</name>
+  <summary>Cross-platform GUI Norton Guide (.ng) reader</summary>
+  <developer id="org.davep">
+    <name>Dave Pearson</name>
+  </developer>
+  <description>
+    <p>
+      Guides is a desktop reader for Norton Guide (.ng) hypertext database files.
+      It supports guide menus, Short and Long entries, See Also links, Classic DOS
+      colour rendering alongside modern light and dark themes, tabbed and split
+      panes, detached windows, bookmarks, a persistent Guide Directory, and
+      in-entry or global search.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.davep.guides.desktop</launchable>
+  <url type="homepage">https://github.com/davep/guides</url>
+  <url type="bugtracker">https://github.com/davep/guides/issues</url>
+  <url type="vcs-browser">https://github.com/davep/guides</url>
+  <categories>
+    <category>Utility</category>
+    <category>Documentation</category>
+    <category>Development</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+</component>
