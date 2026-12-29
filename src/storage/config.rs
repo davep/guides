@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::render::fonts::BUNDLED_FONT_NAME;
-use crate::render::palette::{ClassicColourRoles, DosPalette, ThemeMode};
+use crate::render::palette::{
+    ClassicColourRoles, DosPalette, ModernEntryColours, SearchHighlightColours, ThemeMode,
+};
 
 /// Which side of the main window the Guide Directory / Bookmarks sidebar docks to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -23,6 +25,9 @@ pub struct AppConfig {
     pub classic_dos_view: bool,
     pub dos_palette: DosPalette,
     pub classic_roles: ClassicColourRoles,
+    pub modern_dark_colours: ModernEntryColours,
+    pub modern_light_colours: ModernEntryColours,
+    pub search_highlight_colours: SearchHighlightColours,
     pub font_family: String,
     pub font_size: f32,
     pub use_system_ui_font: bool,
@@ -63,6 +68,9 @@ impl Default for AppConfig {
             classic_dos_view: true,
             dos_palette: DosPalette::default(),
             classic_roles: ClassicColourRoles::default(),
+            modern_dark_colours: ModernEntryColours::default_dark(),
+            modern_light_colours: ModernEntryColours::default_light(),
+            search_highlight_colours: SearchHighlightColours::default(),
             font_family: BUNDLED_FONT_NAME.to_string(),
             font_size: 14.0,
             use_system_ui_font: true,
@@ -79,6 +87,17 @@ impl Default for AppConfig {
             last_open_dir: None,
             last_add_dir: None,
             last_export_dir: None,
+        }
+    }
+}
+
+impl AppConfig {
+    /// Return the configured Modern entry colour scheme matching the current UI brightness.
+    pub fn modern_colours(&self, dark_mode: bool) -> &ModernEntryColours {
+        if dark_mode {
+            &self.modern_dark_colours
+        } else {
+            &self.modern_light_colours
         }
     }
 }

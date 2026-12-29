@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Color32, CursorIcon, Frame, Key, Layout, Margin, MenuBar, Order, Pos2, Rect, RichText,
-    ScrollArea, Sense, Ui, Vec2,
+    CursorIcon, Frame, Key, Layout, Margin, MenuBar, Order, Pos2, Rect, RichText, ScrollArea,
+    Sense, Ui, Vec2,
 };
 
 use crate::guide_engine::{EntryKind, GuideHandle, LoadedEntry, NavHistory, NavPoint};
@@ -950,10 +950,7 @@ pub fn show_guide_view(
     // 4. Error Banner / Recovery View (e.g. if a restored file was moved or deleted)
     if let Some(err_msg) = tab.load_error.clone() {
         Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
-            ui.colored_label(
-                Color32::from_rgb(230, 90, 90),
-                RichText::new(err_msg).strong(),
-            );
+            ui.colored_label(ui.visuals().error_fg_color, RichText::new(err_msg).strong());
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button("Locate File...").clicked() {
@@ -1002,8 +999,9 @@ pub fn show_guide_view(
     let render_style = GuideRenderStyle {
         palette: &config.dos_palette,
         classic_roles: &config.classic_roles,
+        modern_colours: config.modern_colours(ui.visuals().dark_mode),
+        search_highlights: &config.search_highlight_colours,
         classic_dos: config.classic_dos_view,
-        dark_mode: ui.visuals().dark_mode,
         font_size: config.font_size,
     };
 
@@ -1291,7 +1289,7 @@ fn show_inline_find_bar(
                 }
 
                 if let Some(err) = &tab.find.error {
-                    ui.colored_label(Color32::from_rgb(230, 90, 90), err);
+                    ui.colored_label(ui.visuals().error_fg_color, err);
                 } else if !tab.find.query.is_empty() {
                     let status = if tab.find.matches.is_empty() {
                         "No matches".to_string()

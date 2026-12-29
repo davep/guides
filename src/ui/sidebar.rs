@@ -1,6 +1,6 @@
 //! Collapsible Guide Directory & Bookmarks sidebar (dockable Left or Right).
 
-use egui::{Color32, RichText, ScrollArea, Ui};
+use egui::{RichText, ScrollArea, Ui};
 
 use crate::storage::{
     AppConfig, BookmarkStore, DirectorySort, GuideDirectory, GuideInstanceId, SidebarSide,
@@ -150,7 +150,7 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
     let any_missing = entries.iter().any(|(_, _, _, exists)| !exists);
     if any_missing {
         ui.horizontal(|ui| {
-            ui.colored_label(Color32::from_rgb(230, 165, 60), "Some guides missing");
+            ui.colored_label(ui.visuals().warn_fg_color, "Some guides missing");
             if ui.small_button("Prune").clicked() {
                 actions.push(AppAction::PruneDirectory);
             }
@@ -179,7 +179,7 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
                         RichText::new(&title)
                     } else {
                         RichText::new(format!("{title} (missing)"))
-                            .color(Color32::from_rgb(220, 130, 80))
+                            .color(ui.visuals().warn_fg_color)
                     };
 
                     let resp = ui

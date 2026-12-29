@@ -1,7 +1,7 @@
 //! Non-blocking Global Search bottom panel (Guide-Wide and Directory-Wide)
 //! with live streaming results, progress bar, cancellation, and full DOS colour previews.
 
-use egui::{Color32, Key, Layout, ProgressBar, ScrollArea, Sense, Ui, Vec2};
+use egui::{Key, Layout, ProgressBar, ScrollArea, Sense, Ui, Vec2};
 
 use crate::render::{GuideRenderStyle, build_line_layout_job, parse_ng_line};
 use crate::search::{SearchHit, SearchManager};
@@ -183,7 +183,7 @@ pub fn show_search_panel(
                     }
                 });
             } else if let Some(err) = &panel_state.error {
-                ui.colored_label(Color32::from_rgb(230, 90, 90), err);
+                ui.colored_label(ui.visuals().error_fg_color, err);
             } else if !panel_state.status.is_empty() {
                 ui.weak(&panel_state.status);
             }
@@ -202,8 +202,9 @@ pub fn show_search_panel(
             let render_style = GuideRenderStyle {
                 palette: &config.dos_palette,
                 classic_roles: &config.classic_roles,
+                modern_colours: config.modern_colours(ui.visuals().dark_mode),
+                search_highlights: &config.search_highlight_colours,
                 classic_dos: config.classic_dos_view,
-                dark_mode: ui.visuals().dark_mode,
                 font_size: config.font_size.min(14.0),
             };
 

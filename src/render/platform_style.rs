@@ -4,6 +4,25 @@
 
 use egui::{Color32, Context, CornerRadius, FontFamily, FontId, Style, TextStyle, Theme};
 
+// macOS Human Interface Guidelines palette constants
+#[cfg(target_os = "macos")]
+const MACOS_DARK_ACCENT: Color32 = Color32::from_rgb(0x0A, 0x84, 0xFF);
+#[cfg(target_os = "macos")]
+const MACOS_DARK_SELECTION_BG: Color32 = Color32::from_rgb(0x14, 0x4E, 0x8C);
+#[cfg(target_os = "macos")]
+const MACOS_DARK_WINDOW_FILL: Color32 = Color32::from_rgb(0x1E, 0x1E, 0x1E);
+#[cfg(target_os = "macos")]
+const MACOS_DARK_PANEL_FILL: Color32 = Color32::from_rgb(0x25, 0x25, 0x26);
+
+#[cfg(target_os = "macos")]
+const MACOS_LIGHT_ACCENT: Color32 = Color32::from_rgb(0x00, 0x7A, 0xFF);
+#[cfg(target_os = "macos")]
+const MACOS_LIGHT_SELECTION_BG: Color32 = Color32::from_rgb(0xC7, 0xDF, 0xFC);
+#[cfg(target_os = "macos")]
+const MACOS_LIGHT_WINDOW_FILL: Color32 = Color32::from_rgb(0xF6, 0xF6, 0xF7);
+#[cfg(target_os = "macos")]
+const MACOS_LIGHT_PANEL_FILL: Color32 = Color32::from_rgb(0xF2, 0xF2, 0xF4);
+
 /// Configure `egui` Light and Dark theme styles for crisp, platform-appropriate UI chrome.
 pub fn apply_platform_style(ctx: &Context) {
     ctx.style_mut_of(Theme::Light, |style| {
@@ -52,21 +71,17 @@ fn apply_platform_visuals(style: &mut Style, dark: bool) {
         style.visuals.menu_corner_radius = CornerRadius::same(6);
 
         if dark {
-            // macOS dark mode system blue (#0A84FF) and subtle charcoal surfaces
-            let accent = Color32::from_rgb(0x0A, 0x84, 0xFF);
-            style.visuals.selection.bg_fill = Color32::from_rgb(0x14, 0x4E, 0x8C);
-            style.visuals.selection.stroke.color = accent;
-            style.visuals.hyperlink_color = accent;
-            style.visuals.window_fill = Color32::from_rgb(0x1E, 0x1E, 0x1E);
-            style.visuals.panel_fill = Color32::from_rgb(0x25, 0x25, 0x26);
+            style.visuals.selection.bg_fill = MACOS_DARK_SELECTION_BG;
+            style.visuals.selection.stroke.color = MACOS_DARK_ACCENT;
+            style.visuals.hyperlink_color = MACOS_DARK_ACCENT;
+            style.visuals.window_fill = MACOS_DARK_WINDOW_FILL;
+            style.visuals.panel_fill = MACOS_DARK_PANEL_FILL;
         } else {
-            // macOS light mode system blue (#007AFF) and soft off-white surfaces
-            let accent = Color32::from_rgb(0x00, 0x7A, 0xFF);
-            style.visuals.selection.bg_fill = Color32::from_rgb(0xC7, 0xDF, 0xFC);
-            style.visuals.selection.stroke.color = accent;
-            style.visuals.hyperlink_color = accent;
-            style.visuals.window_fill = Color32::from_rgb(0xF6, 0xF6, 0xF7);
-            style.visuals.panel_fill = Color32::from_rgb(0xF2, 0xF2, 0xF4);
+            style.visuals.selection.bg_fill = MACOS_LIGHT_SELECTION_BG;
+            style.visuals.selection.stroke.color = MACOS_LIGHT_ACCENT;
+            style.visuals.hyperlink_color = MACOS_LIGHT_ACCENT;
+            style.visuals.window_fill = MACOS_LIGHT_WINDOW_FILL;
+            style.visuals.panel_fill = MACOS_LIGHT_PANEL_FILL;
         }
     }
 

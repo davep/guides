@@ -8,7 +8,7 @@ use egui::{Context, Grid, Key, RichText, ScrollArea, Window};
 use crate::guide_engine::GuideMetadata;
 use crate::render::FontCatalog;
 use crate::render::fonts::GUIDE_FONT_FAMILY;
-use crate::render::palette::{DOS_COLOUR_NAMES, ThemeMode};
+use crate::render::palette::{DOS_COLOUR_NAMES, ModernEntryColours, ThemeMode};
 use crate::storage::{AppConfig, BookmarkStore, SidebarSide};
 use crate::ui::AppAction;
 
@@ -298,92 +298,183 @@ fn show_preferences_dialog(
 
                 ui.add_space(10.0);
                 ui.separator();
-                ui.horizontal(|ui| {
-                    ui.heading("Classic DOS Text Roles");
-                    if ui.button("Reset Roles").clicked() {
-                        config.classic_roles.reset();
-                        dirty = true;
-                    }
-                });
-                ui.weak("DOS colour slots (0–F) used for implicit styles in Classic DOS View.");
-                ui.add_space(4.0);
-
-                Grid::new("prefs_classic_roles_grid")
-                    .num_columns(3)
-                    .spacing([12.0, 6.0])
+                egui::CollapsingHeader::new(RichText::new("Search Match Highlights").strong())
+                    .default_open(false)
                     .show(ui, |ui| {
-                        ui.strong("Role");
-                        ui.strong("Foreground");
-                        ui.strong("Background");
-                        ui.end_row();
-
-                        let role_rows: [(&str, &mut u8, &mut u8); 5] = [
-                            (
-                                "Normal",
-                                &mut config.classic_roles.normal_fg,
-                                &mut config.classic_roles.normal_bg,
-                            ),
-                            (
-                                "Bold (^b)",
-                                &mut config.classic_roles.bold_fg,
-                                &mut config.classic_roles.bold_bg,
-                            ),
-                            (
-                                "Underline (^u)",
-                                &mut config.classic_roles.underline_fg,
-                                &mut config.classic_roles.underline_bg,
-                            ),
-                            (
-                                "Reverse (^r)",
-                                &mut config.classic_roles.reverse_fg,
-                                &mut config.classic_roles.reverse_bg,
-                            ),
-                            (
-                                "Selected Line",
-                                &mut config.classic_roles.selected_fg,
-                                &mut config.classic_roles.selected_bg,
-                            ),
-                        ];
-
-                        for (label, fg_slot, bg_slot) in role_rows {
-                            ui.label(label);
-                            if dos_slot_picker(ui, ("role_fg", label), fg_slot) {
+                        ui.horizontal(|ui| {
+                            ui.weak("Used for in-entry Find matches in both Classic and Modern views.");
+                            if ui.button("Reset").clicked() {
+                                config.search_highlight_colours.reset();
                                 dirty = true;
                             }
-                            if dos_slot_picker(ui, ("role_bg", label), bg_slot) {
-                                dirty = true;
-                            }
-                            ui.end_row();
-                        }
-                    });
+                        });
+                        Grid::new("prefs_search_hl_grid")
+                            .num_columns(3)
+                            .spacing([12.0, 6.0])
+                            .show(ui, |ui| {
+                                ui.strong("Highlight");
+                                ui.strong("Foreground");
+                                ui.strong("Background");
+                                ui.end_row();
 
-                ui.add_space(10.0);
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.heading("DOS 16-Colour Palette");
-                    if ui.button("Reset to Defaults").clicked() {
-                        config.dos_palette.reset();
-                        dirty = true;
-                    }
-                });
-                ui.weak("Used for explicit ^aXX colour attributes and Classic DOS mode.");
-                ui.add_space(4.0);
-
-                Grid::new("prefs_dos_palette_grid")
-                    .num_columns(4)
-                    .spacing([12.0, 6.0])
-                    .show(ui, |ui| {
-                        for row in 0..8 {
-                            for col in [row, row + 8] {
-                                ui.label(DOS_COLOUR_NAMES[col]);
+                                ui.label("Active Match");
                                 if ui
-                                    .color_edit_button_srgb(&mut config.dos_palette.colors[col])
+                                    .color_edit_button_srgb(
+                                        &mut config.search_highlight_colours.active_fg,
+                                    )
                                     .changed()
                                 {
                                     dirty = true;
                                 }
+                                if ui
+                                    .color_edit_button_srgb(
+                                        &mut config.search_highlight_colours.active_bg,
+                                    )
+                                    .changed()
+                                {
+                                    dirty = true;
+                                }
+                                ui.end_row();
+
+                                ui.label("Other Matches");
+                                if ui
+                                    .color_edit_button_srgb(
+                                        &mut config.search_highlight_colours.match_fg,
+                                    )
+                                    .changed()
+                                {
+                                    dirty = true;
+                                }
+                                if ui
+                                    .color_edit_button_srgb(
+                                        &mut config.search_highlight_colours.match_bg,
+                                    )
+                                    .changed()
+                                {
+                                    dirty = true;
+                                }
+                                ui.end_row();
+                            });
+                    });
+
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new("Classic DOS Text Roles").strong())
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.weak("DOS colour slots (0–F) used for implicit styles in Classic DOS View.");
+                            if ui.button("Reset").clicked() {
+                                config.classic_roles.reset();
+                                dirty = true;
                             }
-                            ui.end_row();
+                        });
+                        Grid::new("prefs_classic_roles_grid")
+                            .num_columns(3)
+                            .spacing([12.0, 6.0])
+                            .show(ui, |ui| {
+                                ui.strong("Role");
+                                ui.strong("Foreground");
+                                ui.strong("Background");
+                                ui.end_row();
+
+                                let role_rows: [(&str, &mut u8, &mut u8); 5] = [
+                                    (
+                                        "Normal",
+                                        &mut config.classic_roles.normal_fg,
+                                        &mut config.classic_roles.normal_bg,
+                                    ),
+                                    (
+                                        "Bold (^b)",
+                                        &mut config.classic_roles.bold_fg,
+                                        &mut config.classic_roles.bold_bg,
+                                    ),
+                                    (
+                                        "Underline (^u)",
+                                        &mut config.classic_roles.underline_fg,
+                                        &mut config.classic_roles.underline_bg,
+                                    ),
+                                    (
+                                        "Reverse (^r)",
+                                        &mut config.classic_roles.reverse_fg,
+                                        &mut config.classic_roles.reverse_bg,
+                                    ),
+                                    (
+                                        "Selected Line",
+                                        &mut config.classic_roles.selected_fg,
+                                        &mut config.classic_roles.selected_bg,
+                                    ),
+                                ];
+
+                                for (label, fg_slot, bg_slot) in role_rows {
+                                    ui.label(label);
+                                    if dos_slot_picker(ui, ("role_fg", label), fg_slot) {
+                                        dirty = true;
+                                    }
+                                    if dos_slot_picker(ui, ("role_bg", label), bg_slot) {
+                                        dirty = true;
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
+
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new("DOS 16-Colour Palette").strong())
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.weak("Used for explicit ^aXX colour attributes and Classic DOS mode.");
+                            if ui.button("Reset").clicked() {
+                                config.dos_palette.reset();
+                                dirty = true;
+                            }
+                        });
+                        Grid::new("prefs_dos_palette_grid")
+                            .num_columns(4)
+                            .spacing([12.0, 6.0])
+                            .show(ui, |ui| {
+                                for row in 0..8 {
+                                    for col in [row, row + 8] {
+                                        ui.label(DOS_COLOUR_NAMES[col]);
+                                        if ui
+                                            .color_edit_button_srgb(
+                                                &mut config.dos_palette.colors[col],
+                                            )
+                                            .changed()
+                                        {
+                                            dirty = true;
+                                        }
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
+
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new("Modern Entry Colours (Dark)").strong())
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        if show_modern_colour_grid(
+                            ui,
+                            "prefs_modern_dark_grid",
+                            &mut config.modern_dark_colours,
+                            true,
+                        ) {
+                            dirty = true;
+                        }
+                    });
+
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new("Modern Entry Colours (Light)").strong())
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        if show_modern_colour_grid(
+                            ui,
+                            "prefs_modern_light_grid",
+                            &mut config.modern_light_colours,
+                            false,
+                        ) {
+                            dirty = true;
                         }
                     });
             });
@@ -602,6 +693,54 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
                 }
             });
         });
+}
+
+fn show_modern_colour_grid(
+    ui: &mut egui::Ui,
+    grid_id: &str,
+    colours: &mut ModernEntryColours,
+    is_dark: bool,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.weak("Used when Classic Norton Guide DOS View is turned off.");
+        if ui.button("Reset").clicked() {
+            if is_dark {
+                colours.reset_dark();
+            } else {
+                colours.reset_light();
+            }
+            changed = true;
+        }
+    });
+    Grid::new(grid_id)
+        .num_columns(4)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
+            let fields: [(&str, &mut [u8; 3]); 6] = [
+                ("Canvas Background", &mut colours.canvas_bg),
+                ("Normal Text", &mut colours.normal_fg),
+                ("Bold (^b)", &mut colours.bold_fg),
+                ("Underline (^u)", &mut colours.underline_fg),
+                ("Selected Row", &mut colours.selected_bg),
+                ("Hovered Link Row", &mut colours.hovered_bg),
+            ];
+            let mut iter = fields.into_iter();
+            while let Some((label_a, rgb_a)) = iter.next() {
+                ui.label(label_a);
+                if ui.color_edit_button_srgb(rgb_a).changed() {
+                    changed = true;
+                }
+                if let Some((label_b, rgb_b)) = iter.next() {
+                    ui.label(label_b);
+                    if ui.color_edit_button_srgb(rgb_b).changed() {
+                        changed = true;
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    changed
 }
 
 fn dos_slot_picker(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, slot: &mut u8) -> bool {

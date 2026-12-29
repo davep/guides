@@ -9,7 +9,9 @@ use egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
 use norton_guide::parser::{ParseEvent, Parser};
 
 use crate::render::fonts::{GUIDE_BOLD_FONT_FAMILY, GUIDE_FONT_FAMILY};
-use crate::render::palette::{ClassicColourRoles, DosPalette};
+use crate::render::palette::{
+    ClassicColourRoles, DosPalette, ModernEntryColours, SearchHighlightColours, tint_for_hover,
+};
 
 /// Text attribute active for a parsed span inside a Norton Guide line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,8 +96,9 @@ pub fn parse_ng_line(raw: &str) -> (String, Vec<StyledSpan>) {
 pub struct GuideRenderStyle<'a> {
     pub palette: &'a DosPalette,
     pub classic_roles: &'a ClassicColourRoles,
+    pub modern_colours: &'a ModernEntryColours,
+    pub search_highlights: &'a SearchHighlightColours,
     pub classic_dos: bool,
-    pub dark_mode: bool,
     pub font_size: f32,
 }
 
@@ -104,10 +107,8 @@ impl GuideRenderStyle<'_> {
     pub fn canvas_background(&self) -> Color32 {
         if self.classic_dos {
             self.palette.color(self.classic_roles.normal_bg)
-        } else if self.dark_mode {
-            Color32::from_rgb(24, 26, 32)
         } else {
-            Color32::from_rgb(250, 250, 248)
+            self.modern_colours.canvas_bg()
         }
     }
 
@@ -115,26 +116,17 @@ impl GuideRenderStyle<'_> {
     pub fn selected_row_background(&self) -> Color32 {
         if self.classic_dos {
             self.palette.color(self.classic_roles.selected_bg)
-        } else if self.dark_mode {
-            Color32::from_rgb(46, 68, 102)
         } else {
-            Color32::from_rgb(210, 228, 252)
+            self.modern_colours.selected_bg()
         }
     }
 
     /// Background fill for a hovered Short-entry link row.
     pub fn hovered_row_background(&self) -> Color32 {
         if self.classic_dos {
-            let bg = self.palette.color(self.classic_roles.normal_bg);
-            Color32::from_rgb(
-                bg.r().saturating_add(24),
-                bg.g().saturating_add(24),
-                bg.b().saturating_add(36),
-            )
-        } else if self.dark_mode {
-            Color32::from_rgb(36, 44, 58)
+            tint_for_hover(self.palette.color(self.classic_roles.normal_bg))
         } else {
-            Color32::from_rgb(235, 241, 248)
+            self.modern_colours.hovered_bg()
         }
     }
 
@@ -142,10 +134,8 @@ impl GuideRenderStyle<'_> {
     pub fn default_fg(&self) -> Color32 {
         if self.classic_dos {
             self.palette.color(self.classic_roles.normal_fg)
-        } else if self.dark_mode {
-            Color32::from_rgb(228, 232, 238)
         } else {
-            Color32::from_rgb(30, 34, 42)
+            self.modern_colours.normal_fg()
         }
     }
 
@@ -207,22 +197,8 @@ impl GuideRenderStyle<'_> {
         } else {
             match style {
                 TextStyle::Normal => (self.default_fg(), base_bg, false, false),
-                TextStyle::Bold => {
-                    let fg = if self.dark_mode {
-                        Color32::from_rgb(255, 224, 130)
-                    } else {
-                        Color32::from_rgb(16, 62, 138)
-                    };
-                    (fg, base_bg, false, true)
-                }
-                TextStyle::Underline => {
-                    let fg = if self.dark_mode {
-                        Color32::from_rgb(122, 214, 240)
-                    } else {
-                        Color32::from_rgb(0, 110, 130)
-                    };
-                    (fg, base_bg, true, false)
-                }
+                TextStyle::Bold => (self.modern_colours.bold_fg(), base_bg, false, true),
+                TextStyle::Underline => (self.modern_colours.underline_fg(), base_bg, true, false),
                 TextStyle::Reverse => (self.canvas_background(), self.default_fg(), false, false),
                 TextStyle::DosColour(attr) => {
                     let (fg, bg) = self.palette.decode_attr(attr);
@@ -315,9 +291,15 @@ pub fn build_line_layout_job(
             if overlap_end > overlap_start {
                 let is_active = active_highlight.is_some_and(|a| a == hl);
                 let (hl_fg, hl_bg) = if is_active {
-                    (Color32::BLACK, Color32::from_rgb(255, 168, 38))
+                    (
+                        style.search_highlights.active_fg(),
+                        style.search_highlights.active_bg(),
+                    )
                 } else {
-                    (Color32::BLACK, Color32::from_rgb(255, 240, 120))
+                    (
+                        style.search_highlights.match_fg(),
+                        style.search_highlights.match_bg(),
+                    )
                 };
                 let slice = &span.text[(overlap_start - span_start)..(overlap_end - span_start)];
                 job.append(slice, 0.0, make_format(hl_fg, hl_bg));
@@ -414,11 +396,14 @@ mod tests {
         let (_, spans) = parse_ng_line("abc^bdef^bghi");
         let palette = DosPalette::default();
         let roles = ClassicColourRoles::default();
+        let modern = ModernEntryColours::default_dark();
+        let search_hl = SearchHighlightColours::default();
         let style = GuideRenderStyle {
             palette: &palette,
             classic_roles: &roles,
+            modern_colours: &modern,
+            search_highlights: &search_hl,
             classic_dos: true,
-            dark_mode: true,
             font_size: 14.0,
         };
         let target = 2..7; // crosses Normal("abc"), Bold("def"), Normal("ghi")
@@ -427,17 +412,8 @@ mod tests {
         assert_eq!(job.text, "abcdefghi");
         // Expect 5 sections: "ab", "c", "def", "g", "hi"
         assert_eq!(job.sections.len(), 5);
-        assert_eq!(
-            job.sections[1].format.background,
-            Color32::from_rgb(255, 168, 38)
-        );
-        assert_eq!(
-            job.sections[2].format.background,
-            Color32::from_rgb(255, 168, 38)
-        );
-        assert_eq!(
-            job.sections[3].format.background,
-            Color32::from_rgb(255, 168, 38)
-        );
+        assert_eq!(job.sections[1].format.background, search_hl.active_bg());
+        assert_eq!(job.sections[2].format.background, search_hl.active_bg());
+        assert_eq!(job.sections[3].format.background, search_hl.active_bg());
     }
 }
