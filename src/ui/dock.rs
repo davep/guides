@@ -52,14 +52,10 @@ impl TabViewer for GuideTabViewer<'_> {
             self.actions.push(AppAction::DuplicateInstance(id));
             ui.close();
         }
-        if let Some(meta) = self
-            .instances
-            .get(&id)
-            .and_then(|s| s.handle.as_ref())
-            .map(|h| h.metadata().clone())
+        if let Some(credits) = self.instances.get(&id).and_then(|s| s.credits())
             && ui.button("Guide Credits...").clicked()
         {
-            self.actions.push(AppAction::ShowCredits(meta));
+            self.actions.push(AppAction::ShowCredits(credits));
             ui.close();
         }
         ui.separator();

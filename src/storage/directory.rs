@@ -5,9 +5,10 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use norton_guide::Header;
 use serde::{Deserialize, Serialize};
 
-use crate::guide_engine::GuideHandle;
+use crate::guide_engine::display_title;
 
 /// Sort order for the Guide Directory list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -76,11 +77,11 @@ impl GuideDirectory {
             return Ok(false);
         }
 
-        let meta = GuideHandle::read_metadata(&path)
+        let header = Header::open(&path)
             .map_err(|err| format!("Could not read {}: {err}", path.display()))?;
 
         self.guides.push(RegisteredGuide {
-            title: meta.display_title(),
+            title: display_title(header.title(), &path),
             path,
         });
         self.apply_sort();
@@ -108,10 +109,10 @@ impl GuideDirectory {
                 skipped += 1;
                 continue;
             }
-            if let Ok(meta) = GuideHandle::read_metadata(&norm) {
+            if let Ok(header) = Header::open(&norm) {
                 existing.insert(norm.clone());
                 self.guides.push(RegisteredGuide {
-                    title: meta.display_title(),
+                    title: display_title(header.title(), &norm),
                     path: norm,
                 });
                 added += 1;

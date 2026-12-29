@@ -11,7 +11,7 @@ pub mod sidebar;
 
 use std::path::PathBuf;
 
-use crate::guide_engine::GuideMetadata;
+use crate::guide_engine::GuideCredits;
 use crate::storage::GuideInstanceId;
 
 /// Deferred actions produced during UI rendering and applied centrally in `GuidesApp`.
@@ -55,7 +55,7 @@ pub enum AppAction {
     /// Prune missing guide files from the Guide Directory.
     PruneDirectory,
     /// Show the Guide Credits / Info dialog for a guide.
-    ShowCredits(GuideMetadata),
+    ShowCredits(GuideCredits),
     /// Show the Guide Credits dialog by reading metadata from a path.
     ShowCreditsForPath(PathBuf),
     /// Open the "Add Bookmark" dialog pre-filled for the given guide instance.

@@ -7,9 +7,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use norton_guide::NortonGuide;
+use norton_guide::parser::plain_text;
 use serde::{Deserialize, Serialize};
 
-use crate::guide_engine::{EntryKind, GuideHandle};
+use crate::guide_engine::EntryKind;
 use crate::search::matcher::{MatchError, TextMatcher};
 use crate::storage::RegisteredGuide;
 
@@ -225,8 +227,8 @@ fn run_search_worker(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
 
-        let mut handle = match GuideHandle::open(&path) {
-            Ok(h) => h,
+        let mut guide = match NortonGuide::open(&path) {
+            Ok(g) => g,
             Err(err) => {
                 let _ = tx.send(SearchEvent::GuideError {
                     job_id,
@@ -238,7 +240,7 @@ fn run_search_worker(
             }
         };
 
-        let Ok(iter) = handle.iter_entries() else {
+        let Ok(iter) = guide.entries() else {
             continue;
         };
 
@@ -254,24 +256,26 @@ fn run_search_worker(
 
             entries_scanned += 1;
 
-            let want_entry = match entry.kind {
+            let kind = EntryKind::from_entry(&entry);
+            let want_entry = match kind {
                 EntryKind::Short => request.include_short,
                 EntryKind::Long => request.include_long,
             };
 
             if want_entry {
-                for (line_index, line) in entry.lines.iter().enumerate() {
-                    if matcher.is_match(&line.plain) {
+                for (line_index, line_raw) in entry.lines().iter().enumerate() {
+                    let line_plain = plain_text(line_raw);
+                    if matcher.is_match(&line_plain) {
                         total_hits += 1;
                         batch.push(SearchHit {
                             guide_path: path.clone(),
                             guide_title: title.clone(),
                             guide_filename: filename.clone(),
-                            entry_offset: entry.offset,
-                            entry_kind: entry.kind,
+                            entry_offset: entry.offset(),
+                            entry_kind: kind,
                             line_index,
-                            line_raw: line.raw.clone(),
-                            line_plain: line.plain.clone(),
+                            line_raw: line_raw.clone(),
+                            line_plain,
                         });
 
                         if batch.len() >= BATCH_LIMIT {

@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use egui::text::LayoutJob;
 use egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
-use norton_guide::parser::{ParseEvent, Parser};
+use norton_guide::parser::{ColourAttribute, ParseEvent, Parser};
 
 use crate::render::fonts::{GUIDE_BOLD_FONT_FAMILY, GUIDE_FONT_FAMILY};
 use crate::render::palette::{
@@ -20,8 +20,8 @@ pub enum TextStyle {
     Bold,
     Reverse,
     Underline,
-    /// Explicit 8-bit DOS foreground/background attribute (`^aXX`).
-    DosColour(u8),
+    /// Explicit DOS foreground/background attribute (`^aXX`).
+    DosColour(ColourAttribute),
 }
 
 /// A contiguous run of Unicode text with a single Norton Guide style.
@@ -349,7 +349,7 @@ mod tests {
                 },
                 StyledSpan {
                     text: "World".to_string(),
-                    style: TextStyle::DosColour(0x1E),
+                    style: TextStyle::DosColour(ColourAttribute::from(0x1E)),
                 },
                 StyledSpan {
                     text: " ".to_string(),

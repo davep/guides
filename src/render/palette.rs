@@ -3,6 +3,7 @@
 //! and application theme modes.
 
 use egui::Color32;
+use norton_guide::parser::ColourAttribute;
 use serde::{Deserialize, Serialize};
 
 /// Authentic 16-colour MS-DOS palette (matching AgiNG's `COLOUR_MAP`).
@@ -118,11 +119,11 @@ impl DosPalette {
         rgb_to_color32(self.colors[(index & 0x0F) as usize])
     }
 
-    /// Decode an 8-bit DOS colour attribute (`^aXX`) into `(foreground, background)`.
+    /// Decode a DOS colour attribute (`^aXX`) into `(foreground, background)`.
     #[inline]
-    pub fn decode_attr(&self, attr: u8) -> (Color32, Color32) {
-        let fg = self.color(attr & 0x0F);
-        let bg = self.color((attr >> 4) & 0x0F);
+    pub fn decode_attr(&self, attr: ColourAttribute) -> (Color32, Color32) {
+        let fg = self.color(attr.foreground());
+        let bg = self.color(attr.background());
         (fg, bg)
     }
 

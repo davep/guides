@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use egui::{Context, Grid, Key, RichText, ScrollArea, Window};
 
-use crate::guide_engine::GuideMetadata;
+use crate::guide_engine::GuideCredits;
 use crate::render::FontCatalog;
 use crate::render::fonts::GUIDE_FONT_FAMILY;
 use crate::render::palette::{DOS_COLOUR_NAMES, ModernEntryColours, ThemeMode};
@@ -31,7 +31,7 @@ pub enum BookmarkDialogMode {
 /// Active dialog windows tracked by `GuidesApp`.
 #[derive(Default)]
 pub struct DialogState {
-    pub credits: Option<GuideMetadata>,
+    pub credits: Option<GuideCredits>,
     pub preferences_open: bool,
     pub bookmark: Option<BookmarkDialogMode>,
     pub about_open: bool,
@@ -91,14 +91,14 @@ pub fn show_dialogs(
 
 fn show_credits_dialog(
     ctx: &Context,
-    credits_meta: &mut Option<GuideMetadata>,
+    credits_state: &mut Option<GuideCredits>,
     actions: &mut Vec<AppAction>,
 ) {
-    let Some(meta) = credits_meta.clone() else {
+    let Some(credits) = credits_state.clone() else {
         return;
     };
     let mut open = true;
-    Window::new(format!("Guide Credits — {}", meta.display_title()))
+    Window::new(format!("Guide Credits — {}", credits.display_title()))
         .id(egui::Id::unique("guide_credits_dialog"))
         .open(&mut open)
         .collapsible(false)
@@ -110,19 +110,23 @@ fn show_credits_dialog(
                 .spacing([12.0, 4.0])
                 .show(ui, |ui| {
                     ui.strong("Title:");
-                    ui.label(meta.display_title());
+                    ui.label(credits.display_title());
                     ui.end_row();
 
                     ui.strong("Made With:");
-                    ui.label(format!("{} ({})", meta.made_with, meta.magic_string));
+                    ui.label(format!(
+                        "{} ({})",
+                        credits.header.made_with(),
+                        credits.header.magic_string()
+                    ));
                     ui.end_row();
 
                     ui.strong("Menus:");
-                    ui.label(meta.menus.len().to_string());
+                    ui.label(credits.header.menu_count().to_string());
                     ui.end_row();
 
                     ui.strong("File:");
-                    ui.label(meta.path.display().to_string());
+                    ui.label(credits.path.display().to_string());
                     ui.end_row();
                 });
 
@@ -131,7 +135,7 @@ fn show_credits_dialog(
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 let font =
                     egui::FontId::new(13.0, egui::FontFamily::Name(GUIDE_FONT_FAMILY.into()));
-                for line in &meta.credits {
+                for line in credits.header.credits() {
                     ui.label(RichText::new(line).font(font.clone()));
                 }
             });
@@ -140,18 +144,18 @@ fn show_credits_dialog(
             ui.horizontal(|ui| {
                 if ui.button("Copy Credits").clicked() {
                     actions.push(AppAction::CopyToClipboard {
-                        text: meta.credits_text(),
+                        text: credits.credits_text(),
                         label: "Copied guide credits to clipboard".into(),
                     });
                 }
                 if ui.button("Close").clicked() {
-                    *credits_meta = None;
+                    *credits_state = None;
                 }
             });
         });
 
     if !open {
-        *credits_meta = None;
+        *credits_state = None;
     }
 }
 

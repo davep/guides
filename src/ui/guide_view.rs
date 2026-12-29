@@ -10,7 +10,12 @@ use egui::{
     Sense, Ui, Vec2,
 };
 
-use crate::guide_engine::{EntryKind, GuideHandle, LoadedEntry, NavHistory, NavPoint};
+use norton_guide::NortonGuide;
+use norton_guide::entry::Link;
+
+use crate::guide_engine::{
+    EntryKind, GuideCredits, LoadedEntry, NavHistory, NavPoint, display_title,
+};
 use crate::render::{GuideRenderStyle, build_line_layout_job};
 use crate::search::{EntryMatch, TextMatcher};
 use crate::storage::{AppConfig, GuideInstanceId, GuideSessionSnapshot, InEntryFindSnapshot};
@@ -72,7 +77,7 @@ pub struct MenuNavState {
 pub struct GuideTabState {
     pub id: GuideInstanceId,
     pub path: PathBuf,
-    pub handle: Option<GuideHandle>,
+    pub guide: Option<NortonGuide>,
     pub load_error: Option<String>,
     pub current_entry: Option<LoadedEntry>,
     pub selected_line: Option<usize>,
@@ -105,7 +110,7 @@ impl GuideTabState {
         let mut state = Self {
             id,
             path,
-            handle: None,
+            guide: None,
             load_error: None,
             current_entry: None,
             selected_line: line,
@@ -134,7 +139,7 @@ impl GuideTabState {
         let mut state = Self {
             id,
             path: snap.path,
-            handle: None,
+            guide: None,
             load_error: None,
             current_entry: None,
             selected_line: snap.selected_line,
@@ -170,16 +175,15 @@ impl GuideTabState {
     /// Open (or reopen) the underlying `.ng` file and load the requested entry.
     pub fn reload(&mut self, offset: Option<u64>, line: Option<usize>) {
         self.load_error = None;
-        match GuideHandle::open(&self.path) {
-            Ok(mut handle) => {
+        match NortonGuide::open(&self.path) {
+            Ok(mut guide) => {
                 let entry_res = match offset {
-                    Some(off) => handle
-                        .load_entry_at(off)
-                        .or_else(|_| handle.load_first_entry()),
-                    None => handle.load_first_entry(),
+                    Some(off) => guide.load_at(off).or_else(|_| guide.load_first()),
+                    None => guide.load_first(),
                 };
                 match entry_res {
-                    Ok(entry) => {
+                    Ok(raw) => {
+                        let entry = LoadedEntry::from_entry(raw);
                         let clamped_line = line.filter(|&l| l < entry.lines.len()).or_else(|| {
                             if entry.kind == EntryKind::Short && !entry.lines.is_empty() {
                                 Some(0)
@@ -189,18 +193,18 @@ impl GuideTabState {
                         });
                         self.current_entry = Some(entry);
                         self.selected_line = clamped_line;
-                        self.handle = Some(handle);
+                        self.guide = Some(guide);
                         self.last_matched_offset = None;
                     }
                     Err(err) => {
-                        self.handle = Some(handle);
+                        self.guide = Some(guide);
                         self.current_entry = None;
                         self.load_error = Some(format!("Failed to load entry: {err}"));
                     }
                 }
             }
             Err(err) => {
-                self.handle = None;
+                self.guide = None;
                 self.current_entry = None;
                 self.load_error = Some(format!("Could not open {}: {err}", self.path.display()));
             }
@@ -209,14 +213,30 @@ impl GuideTabState {
 
     /// Display title for tabs and OS window titles.
     pub fn display_title(&self) -> String {
-        if let Some(handle) = &self.handle {
-            handle.metadata().display_title()
+        if let Some(guide) = &self.guide {
+            display_title(guide.title(), &self.path)
         } else {
             self.path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "Guide".to_string())
         }
+    }
+
+    /// Snapshot of header & path metadata for the Guide Credits dialog.
+    pub fn credits(&self) -> Option<GuideCredits> {
+        self.guide
+            .as_ref()
+            .map(|g| GuideCredits::new(self.path.clone(), g.header().clone()))
+    }
+
+    /// Navigable prompt links (`offset.is_some()`) inside the given guide menu.
+    pub fn navigable_menu_links(&self, menu_index: usize) -> Vec<&Link> {
+        self.guide
+            .as_ref()
+            .and_then(|g| g.menus().get(menu_index))
+            .map(|m| m.items().iter().filter(|l| l.offset.is_some()).collect())
+            .unwrap_or_default()
     }
 
     /// Navigate to a specific byte offset inside this guide.
@@ -231,7 +251,7 @@ impl GuideTabState {
             selected_line: self.selected_line,
         });
 
-        let Some(handle) = self.handle.as_mut() else {
+        let Some(guide) = self.guide.as_mut() else {
             return false;
         };
 
@@ -248,8 +268,9 @@ impl GuideTabState {
             return true;
         }
 
-        match handle.load_entry_at(target_offset) {
-            Ok(entry) => {
+        match guide.load_at(target_offset) {
+            Ok(raw) => {
+                let entry = LoadedEntry::from_entry(raw);
                 if push_history && let Some(point) = current_point {
                     self.history.push(point);
                 }
@@ -339,11 +360,7 @@ impl GuideTabState {
     }
 
     pub fn go_home(&mut self) -> bool {
-        let Some(first) = self
-            .handle
-            .as_ref()
-            .map(|h| h.metadata().first_entry_offset)
-        else {
+        let Some(first) = self.guide.as_ref().map(|g| g.first_entry_offset()) else {
             return false;
         };
         self.navigate_to(first, Some(0), true)
@@ -527,10 +544,7 @@ impl GuideTabState {
             self.menu_nav = None;
             return;
         }
-        let has_menus = self
-            .handle
-            .as_ref()
-            .is_some_and(|h| !h.metadata().menus.is_empty());
+        let has_menus = self.guide.as_ref().is_some_and(|g| !g.menus().is_empty());
         if has_menus {
             self.see_also_nav = None;
             self.menu_nav = Some(MenuNavState {
@@ -543,10 +557,10 @@ impl GuideTabState {
 
     /// Switch the open Guide Menu popup left/right by `delta` menus (wrapping).
     pub fn shift_guide_menu(&mut self, delta: isize) {
-        let Some(handle) = &self.handle else {
+        let Some(guide) = &self.guide else {
             return;
         };
-        let count = handle.metadata().menus.len();
+        let count = guide.menus().len();
         if count == 0 {
             return;
         }
@@ -560,20 +574,17 @@ impl GuideTabState {
 
     /// Move the highlighted item inside the open Guide Menu popup (wrapping).
     pub fn move_guide_menu_item(&mut self, delta: isize) {
-        let Some(nav) = &mut self.menu_nav else {
+        let Some(menu_index) = self.menu_nav.map(|nav| nav.menu_index) else {
             return;
         };
-        let count = self
-            .handle
-            .as_ref()
-            .and_then(|h| h.metadata().menus.get(nav.menu_index))
-            .map(|m| m.items.len())
-            .unwrap_or(0);
+        let count = self.navigable_menu_links(menu_index).len();
         if count == 0 {
             return;
         }
-        nav.item_index = (nav.item_index as isize + delta).rem_euclid(count as isize) as usize;
-        self.popup_scroll_to_selected = true;
+        if let Some(nav) = &mut self.menu_nav {
+            nav.item_index = (nav.item_index as isize + delta).rem_euclid(count as isize) as usize;
+            self.popup_scroll_to_selected = true;
+        }
     }
 
     /// Activate item `item_index` (or the currently highlighted item) in the open Guide Menu.
@@ -583,11 +594,10 @@ impl GuideTabState {
         };
         let idx = item_override.unwrap_or(nav.item_index);
         let offset = self
-            .handle
-            .as_ref()
-            .and_then(|h| h.metadata().menus.get(nav.menu_index))
-            .and_then(|m| m.items.get(idx))
-            .map(|item| item.offset as u64);
+            .navigable_menu_links(nav.menu_index)
+            .get(idx)
+            .and_then(|item| item.offset)
+            .map(u64::from);
         if let Some(target) = offset {
             self.menu_nav = None;
             self.navigate_to(target, None, true)
@@ -640,7 +650,8 @@ impl GuideTabState {
             .current_entry
             .as_ref()
             .and_then(|e| e.see_also.get(idx))
-            .map(|item| item.offset as u64);
+            .and_then(|item| item.offset)
+            .map(u64::from);
         if let Some(target) = offset {
             self.see_also_nav = None;
             self.navigate_to(target, None, true)
@@ -690,9 +701,9 @@ pub fn show_guide_view(
     let mut active_menu_anchor: Option<Rect> = None;
     let mut menu_bar_clicked = false;
     let guide_menus = tab
-        .handle
+        .guide
         .as_ref()
-        .map(|h| h.metadata().menus.clone())
+        .map(|g| g.menus().to_vec())
         .unwrap_or_default();
 
     if !guide_menus.is_empty() {
@@ -703,7 +714,7 @@ pub fn show_guide_view(
                     for (idx, menu) in guide_menus.iter().enumerate() {
                         let is_open = tab.menu_nav.is_some_and(|nav| nav.menu_index == idx);
                         let resp = ui
-                            .selectable_label(is_open, &menu.title)
+                            .selectable_label(is_open, menu.title())
                             .on_hover_text("Guide menu (press m or F10 for keyboard navigation)");
                         if is_open {
                             active_menu_anchor = Some(resp.rect);
@@ -748,7 +759,7 @@ pub fn show_guide_view(
         .as_ref()
         .is_some_and(|e| e.previous.is_some());
     let can_next = tab.current_entry.as_ref().is_some_and(|e| e.next.is_some());
-    let has_handle = tab.handle.is_some();
+    let has_guide = tab.guide.is_some();
     let see_also_items = tab
         .current_entry
         .as_ref()
@@ -803,7 +814,7 @@ pub fn show_guide_view(
                     actions.push(AppAction::MarkDirty);
                 }
                 if ui
-                    .add_enabled(has_handle, egui::Button::new("Home"))
+                    .add_enabled(has_guide, egui::Button::new("Home"))
                     .on_hover_text("First Entry in Guide (Cmd/Ctrl+Home)")
                     .clicked()
                     && tab.go_home()
@@ -841,13 +852,13 @@ pub fn show_guide_view(
                         actions.push(AppAction::DetachToWindow(tab.id));
                     }
 
-                    if let Some(handle) = &tab.handle
+                    if let Some(credits) = tab.credits()
                         && ui
                             .button("Credits")
                             .on_hover_text("Show guide information and credits")
                             .clicked()
                     {
-                        actions.push(AppAction::ShowCredits(handle.metadata().clone()));
+                        actions.push(AppAction::ShowCredits(credits));
                     }
 
                     if ui
@@ -879,12 +890,17 @@ pub fn show_guide_view(
         let anchor_pos = active_menu_anchor
             .map(|r| Pos2::new(r.left(), r.bottom() + 2.0))
             .unwrap_or_else(|| ui.min_rect().left_top() + Vec2::new(12.0, 28.0));
-        let labels: Vec<String> = menu.items.iter().map(|it| it.prompt.clone()).collect();
+        let labels: Vec<String> = menu
+            .items()
+            .iter()
+            .filter(|it| it.offset.is_some())
+            .map(|it| it.text.clone())
+            .collect();
         let outcome = show_keyboard_popup(
             ui.ctx(),
             ("guide_menu_popup", tab.id),
             anchor_pos,
-            &menu.title,
+            menu.title(),
             &labels,
             nav.item_index,
             &mut tab.popup_scroll_to_selected,
@@ -912,7 +928,7 @@ pub fn show_guide_view(
         let anchor_pos = see_also_anchor
             .map(|r| Pos2::new(r.left(), r.bottom() + 2.0))
             .unwrap_or_else(|| ui.min_rect().left_top() + Vec2::new(12.0, 56.0));
-        let labels: Vec<String> = see_also_items.iter().map(|it| it.prompt.clone()).collect();
+        let labels: Vec<String> = see_also_items.iter().map(|it| it.text.clone()).collect();
         let outcome = show_keyboard_popup(
             ui.ctx(),
             ("see_also_popup", tab.id),
@@ -1117,7 +1133,7 @@ pub fn show_guide_view(
                     let line_plain = line.plain.clone();
                     let link_offset = line.link_offset;
                     let entry_for_menu = entry.clone();
-                    let credits_meta = tab.handle.as_ref().map(|h| h.metadata().clone());
+                    let credits_info = tab.credits();
 
                     response.context_menu(|ui| {
                         if let Some(target) = link_offset {
@@ -1192,17 +1208,19 @@ pub fn show_guide_view(
                         if !entry_for_menu.see_also.is_empty() {
                             ui.menu_button("See Also", |ui| {
                                 for sa in &entry_for_menu.see_also {
-                                    if ui.button(&sa.prompt).clicked() {
-                                        pending_nav = Some(sa.offset as u64);
+                                    if let Some(offset) = sa.offset
+                                        && ui.button(&sa.text).clicked()
+                                    {
+                                        pending_nav = Some(offset as u64);
                                         ui.close();
                                     }
                                 }
                             });
                         }
-                        if let Some(meta) = credits_meta {
+                        if let Some(credits) = credits_info {
                             ui.separator();
                             if ui.button("Guide Credits...").clicked() {
-                                actions.push(AppAction::ShowCredits(meta));
+                                actions.push(AppAction::ShowCredits(credits));
                                 ui.close();
                             }
                         }
@@ -1442,7 +1460,7 @@ mod tests {
         GuideTabState {
             id: GuideInstanceId(1),
             path: PathBuf::from("test.ng"),
-            handle: None,
+            guide: None,
             load_error: None,
             current_entry: Some(LoadedEntry {
                 offset: 0,
@@ -1490,14 +1508,8 @@ mod tests {
 
         // Populate See Also items and verify wrap-around movement.
         tab.current_entry.as_mut().unwrap().see_also.extend([
-            crate::guide_engine::SeeAlsoItem {
-                prompt: "First".into(),
-                offset: 100,
-            },
-            crate::guide_engine::SeeAlsoItem {
-                prompt: "Second".into(),
-                offset: 200,
-            },
+            Link::new("First", Some(100)),
+            Link::new("Second", Some(200)),
         ]);
         tab.open_see_also();
         assert_eq!(tab.see_also_nav, Some(0));

@@ -1,15 +1,16 @@
 //! End-to-end integration tests using synthetic binary-valid Norton Guide (.ng) files.
 //!
-//! Verifies `GuideHandle`, `EntryIterator`, 32-bit `SeeAlso` links, `GuideDirectory`
-//! registration/folder scanning, and non-blocking `SearchManager` execution.
+//! Verifies `NortonGuide`, `Header::open`, `LoadedEntry`, 32-bit `SeeAlso` links,
+//! `GuideDirectory` registration/folder scanning, and non-blocking `SearchManager` execution.
 
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use guides::guide_engine::{EntryKind, GuideHandle};
+use guides::guide_engine::{EntryKind, LoadedEntry, display_title};
 use guides::search::{SearchEvent, SearchManager, SearchRequest, SearchScope};
 use guides::storage::GuideDirectory;
+use norton_guide::{Header, NortonGuide};
 
 fn encrypt_bytes(data: &[u8]) -> Vec<u8> {
     data.iter().map(|b| b ^ 0x1A).collect()
@@ -182,51 +183,52 @@ fn write_ng(path: &Path, title: &str, keyword: &str) {
 }
 
 #[test]
-fn guide_handle_reads_menus_short_long_and_see_also() {
+fn norton_guide_reads_menus_short_long_and_see_also() {
     let dir = tempfile::tempdir().unwrap();
     let ng_path = dir.path().join("sample.ng");
     write_ng(&ng_path, "Sample Guide", "clipper");
 
-    let mut handle = GuideHandle::open(&ng_path).unwrap();
-    assert_eq!(handle.metadata().display_title(), "Sample Guide");
-    assert_eq!(handle.metadata().menus.len(), 1);
-    assert_eq!(handle.metadata().menus[0].title, "Topics");
-    assert_eq!(handle.metadata().menus[0].items[0].prompt, "Overview");
+    assert!(NortonGuide::is_guide(&ng_path));
+    let header = Header::open(&ng_path).unwrap();
+    assert_eq!(display_title(header.title(), &ng_path), "Sample Guide");
+    assert_eq!(header.menu_count(), 1);
 
-    let short = handle.load_first_entry().unwrap();
+    let mut guide = NortonGuide::open(&ng_path).unwrap();
+    assert_eq!(display_title(guide.title(), &ng_path), "Sample Guide");
+    assert_eq!(guide.menus().len(), 1);
+    assert_eq!(guide.menus()[0].title(), "Topics");
+    assert_eq!(guide.menus()[0].items()[0].text, "Overview");
+
+    let short = LoadedEntry::from_entry(guide.load_first().unwrap());
     assert_eq!(short.kind, EntryKind::Short);
     assert_eq!(short.lines.len(), 2);
     assert!(short.lines[0].plain.contains("AlphaFunc()"));
     let long1_off = short.lines[0].link_offset.expect("short line 0 link");
     let long2_off = short.lines[1].link_offset.expect("short line 1 link");
 
-    let long1 = handle.load_entry_at(long1_off as u64).unwrap();
+    let long1 = LoadedEntry::from_entry(guide.load_at(long1_off as u64).unwrap());
     assert_eq!(long1.kind, EntryKind::Long);
     assert_eq!(long1.next, Some(long2_off));
     assert_eq!(long1.previous, None);
     assert_eq!(long1.parent.offset, Some(short.offset as u32));
     assert_eq!(long1.see_also.len(), 1);
-    assert_eq!(long1.see_also[0].prompt, "BetaFunc()");
-    assert_eq!(long1.see_also[0].offset, long2_off);
+    assert_eq!(long1.see_also[0].text, "BetaFunc()");
+    assert_eq!(long1.see_also[0].offset, Some(long2_off));
 
-    let long2 = handle.load_entry_at(long2_off as u64).unwrap();
+    let long2 = LoadedEntry::from_entry(guide.load_at(long2_off as u64).unwrap());
     assert_eq!(long2.kind, EntryKind::Long);
     assert_eq!(long2.previous, Some(long1_off));
     assert_eq!(long2.next, None);
 
     // Out-of-bounds offset fails cleanly instead of panicking.
-    assert!(handle.load_entry_at(999_999).is_err());
+    assert!(guide.load_at(999_999).is_err());
 
-    // EntryIterator visits all 3 entries cleanly and terminates at EOF.
-    let entries: Vec<_> = handle
-        .iter_entries()
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
+    // NortonGuide::entries visits all 3 entries cleanly and terminates at EOF.
+    let entries: Vec<_> = guide.entries().unwrap().collect::<Result<_, _>>().unwrap();
     assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0].kind, EntryKind::Short);
-    assert_eq!(entries[1].kind, EntryKind::Long);
-    assert_eq!(entries[2].kind, EntryKind::Long);
+    assert!(entries[0].is_short());
+    assert!(entries[1].is_long());
+    assert!(entries[2].is_long());
 }
 
 #[test]

@@ -16,7 +16,9 @@ use egui::{
 };
 use egui_dock::{DockArea, DockState, NodePath, Style as DockStyle};
 
-use crate::guide_engine::GuideHandle;
+use norton_guide::Header;
+
+use crate::guide_engine::GuideCredits;
 use crate::render::{FontCatalog, ThemeMode, apply_guide_font, apply_platform_style};
 use crate::search::{SearchEvent, SearchManager, SearchRequest, SearchScope};
 #[cfg(not(target_os = "macos"))]
@@ -324,7 +326,7 @@ impl GuidesApp {
         }
     }
 
-    /// Close a guide tab or detached OS window and free its `GuideHandle`.
+    /// Close a guide tab or detached OS window and free its open `NortonGuide`.
     fn close_instance(&mut self, id: GuideInstanceId) {
         if let Some(tab_path) = self.dock_state.find_tab_from(|&t| t == id) {
             self.dock_state.remove_tab(tab_path);
@@ -621,11 +623,11 @@ impl GuidesApp {
                     self.show_toast(format!("Pruned {removed} missing guide(s)"));
                     self.dirty = true;
                 }
-                AppAction::ShowCredits(meta) => {
-                    self.dialogs.credits = Some(meta);
+                AppAction::ShowCredits(credits) => {
+                    self.dialogs.credits = Some(credits);
                 }
-                AppAction::ShowCreditsForPath(path) => match GuideHandle::read_metadata(&path) {
-                    Ok(meta) => self.dialogs.credits = Some(meta),
+                AppAction::ShowCreditsForPath(path) => match Header::open(&path) {
+                    Ok(header) => self.dialogs.credits = Some(GuideCredits::new(path, header)),
                     Err(err) => self.show_toast(format!("Could not read credits: {err}")),
                 },
                 AppAction::PromptAddBookmark(id) => {
@@ -1065,14 +1067,10 @@ impl GuidesApp {
 
                 ui.menu_button("Help", |ui| {
                     if let Some(id) = active_id
-                        && let Some(meta) = self
-                            .instances
-                            .get(&id)
-                            .and_then(|s| s.handle.as_ref())
-                            .map(|h| h.metadata().clone())
+                        && let Some(credits) = self.instances.get(&id).and_then(|s| s.credits())
                         && ui.button("Current Guide Credits...").clicked()
                     {
-                        actions.push(AppAction::ShowCredits(meta));
+                        actions.push(AppAction::ShowCredits(credits));
                         ui.close();
                     }
                     if ui.button("About & Keyboard Shortcuts...").clicked() {
@@ -1326,13 +1324,9 @@ impl GuidesApp {
                 }
                 MacMenuCommand::CurrentGuideCredits => {
                     if let Some(id) = active_id
-                        && let Some(meta) = self
-                            .instances
-                            .get(&id)
-                            .and_then(|s| s.handle.as_ref())
-                            .map(|h| h.metadata().clone())
+                        && let Some(credits) = self.instances.get(&id).and_then(|s| s.credits())
                     {
-                        actions.push(AppAction::ShowCredits(meta));
+                        actions.push(AppAction::ShowCredits(credits));
                     }
                 }
             }
@@ -1357,7 +1351,7 @@ impl GuidesApp {
             can_parent: entry.is_some_and(|e| e.parent.exists()),
             can_prev: entry.is_some_and(|e| e.previous.is_some()),
             can_next: entry.is_some_and(|e| e.next.is_some()),
-            has_credits: active.is_some_and(|s| s.handle.is_some()),
+            has_credits: active.is_some_and(|s| s.guide.is_some()),
             has_detached: !self.detached_windows.is_empty(),
             sidebar_visible: self.config.sidebar_visible,
             search_open: self.search_panel.open,

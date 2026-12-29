@@ -327,9 +327,9 @@ pub fn handle_guide_shortcuts(
             }
         } else if no_mods
             && i.key_pressed(Key::I)
-            && let Some(handle) = &tab.handle
+            && let Some(credits) = tab.credits()
         {
-            actions.push(AppAction::ShowCredits(handle.metadata().clone()));
+            actions.push(AppAction::ShowCredits(credits));
         }
     });
 
@@ -381,16 +381,14 @@ fn handle_popup_keys(ctx: &Context, tab: &mut GuideTabState, actions: &mut Vec<A
                 return;
             }
             if i.key_pressed(Key::End) || (i.modifiers.shift && i.key_pressed(Key::G)) {
-                if let Some(nav) = &mut tab.menu_nav
-                    && let Some(count) = tab
-                        .handle
-                        .as_ref()
-                        .and_then(|h| h.metadata().menus.get(nav.menu_index))
-                        .map(|m| m.items.len())
-                    && count > 0
-                {
-                    nav.item_index = count - 1;
-                    tab.popup_scroll_to_selected = true;
+                if let Some(menu_index) = tab.menu_nav.map(|nav| nav.menu_index) {
+                    let count = tab.navigable_menu_links(menu_index).len();
+                    if count > 0
+                        && let Some(nav) = &mut tab.menu_nav
+                    {
+                        nav.item_index = count - 1;
+                        tab.popup_scroll_to_selected = true;
+                    }
                 }
                 return;
             }

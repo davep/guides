@@ -1,12 +1,14 @@
-//! Normalized representations of Norton Guide entries and lines.
+//! Render-cached representations of Norton Guide entries and lines.
 
 use norton_guide::entry::parent::EntryParent;
-use norton_guide::entry::{Entry, Long, Short};
+use norton_guide::entry::{Entry, Link, Long, Short};
 
-use crate::guide_engine::handle::normalize_offset;
 use crate::render::ng_text::{StyledSpan, parse_ng_line};
 
-/// The kind of a Norton Guide entry.
+/// The kind of a Norton Guide content entry (`Short` or `Long`).
+///
+/// Retained as a dedicated 2-variant enum with `serde` support for `SearchHit`
+/// persistence in `session.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EntryKind {
     Short,
@@ -14,6 +16,15 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
+    /// Classify a loaded `norton_guide::entry::Entry`.
+    pub fn from_entry(entry: &Entry) -> Self {
+        if entry.is_short() {
+            Self::Short
+        } else {
+            Self::Long
+        }
+    }
+
     /// Short display label for status bars and search result badges.
     pub fn label(self) -> &'static str {
         match self {
@@ -50,14 +61,7 @@ impl EntryLine {
     }
 }
 
-/// A normalized "See Also" link on a Long entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SeeAlsoItem {
-    pub prompt: String,
-    pub offset: u32,
-}
-
-/// A fully loaded and parsed Norton Guide entry (either Short or Long).
+/// A fully loaded and render-cached Norton Guide entry (either Short or Long).
 #[derive(Debug, Clone)]
 pub struct LoadedEntry {
     pub offset: u64,
@@ -66,12 +70,12 @@ pub struct LoadedEntry {
     pub next: Option<u32>,
     pub parent: EntryParent,
     pub lines: Vec<EntryLine>,
-    pub see_also: Vec<SeeAlsoItem>,
+    pub see_also: Vec<Link>,
 }
 
 impl LoadedEntry {
-    /// Convert a raw `norton_guide::entry::Entry` into a `LoadedEntry`.
-    pub fn from_raw(entry: Entry) -> Self {
+    /// Convert a `norton_guide::entry::Entry` into a render-cached `LoadedEntry`.
+    pub fn from_entry(entry: Entry) -> Self {
         match entry {
             Entry::Short(short) => Self::from_short(short),
             Entry::Long(long) => Self::from_long(long),
@@ -80,20 +84,15 @@ impl LoadedEntry {
 
     fn from_short(short: Short) -> Self {
         let lines = short
-            .lines
-            .into_iter()
-            .enumerate()
-            .map(|(idx, raw)| {
-                let target = short.offsets.get(idx).copied().and_then(normalize_offset);
-                EntryLine::new(raw, target)
-            })
+            .links()
+            .map(|(raw, target)| EntryLine::new(raw.to_string(), target))
             .collect();
 
         Self {
             offset: short.common.offset,
             kind: EntryKind::Short,
-            previous: normalize_offset(short.common.previous),
-            next: normalize_offset(short.common.next),
+            previous: short.common.previous,
+            next: short.common.next,
             parent: short.common.parent,
             lines,
             see_also: Vec::new(),
@@ -110,12 +109,10 @@ impl LoadedEntry {
         let see_also = long
             .see_also
             .map(|sa| {
-                sa.prompts
-                    .into_iter()
-                    .zip(sa.offsets)
-                    .filter_map(|(prompt, offset)| {
-                        normalize_offset(offset).map(|offset| SeeAlsoItem { prompt, offset })
-                    })
+                sa.items()
+                    .iter()
+                    .filter(|link| link.offset.is_some())
+                    .cloned()
                     .collect()
             })
             .unwrap_or_default();
@@ -123,8 +120,8 @@ impl LoadedEntry {
         Self {
             offset: long.common.offset,
             kind: EntryKind::Long,
-            previous: normalize_offset(long.common.previous),
-            next: normalize_offset(long.common.next),
+            previous: long.common.previous,
+            next: long.common.next,
             parent: long.common.parent,
             lines,
             see_also,
