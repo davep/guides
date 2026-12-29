@@ -5,6 +5,8 @@ edition = "2024"
 description = "Cross-platform GUI Norton Guide reader"
 authors = ["Dave Pearson"]
 license = "GPL-3.0-or-later"
+readme = "README.md"
+repository = "https://github.com/davep/guides"
 
 [dependencies]
 directories = "6.0.0"
