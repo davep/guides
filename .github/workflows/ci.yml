@@ -3,23 +3,43 @@ name: CI
 on:
   push:
     branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "assets/**"
+      - "packaging/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - ".github/workflows/ci.yml"
   pull_request:
     branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "assets/**"
+      - "packaging/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
   check:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-22.04]
+    name: Linux (ubuntu-22.04)
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout repository
@@ -28,7 +48,6 @@ jobs:
           persist-credentials: false
 
       - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -38,20 +57,33 @@ jobs:
             desktop-file-utils \
             appstream
 
-      - name: Ensure stable Rust toolchain
+      - name: Ensure Rust toolchain (>= 1.95)
+        id: rust
         run: |
-          rustup update stable --no-self-update
-          rustup default stable
+          CURRENT="$(rustc --version | awk '{print $2}')"
+          if [[ "$(printf '%s\n' "1.95.0" "$CURRENT" | sort -V | head -n 1)" != "1.95.0" ]]; then
+            rustup update stable --no-self-update
+            rustup default stable
+          fi
           rustup component add rustfmt clippy
           rustc --version
           cargo --version
+          RUSTC_HASH="$(rustc -Vv | sha256sum | cut -c1-16)"
+          echo "rustc_hash=${RUSTC_HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Validate macOS metadata
-        if: runner.os == 'macOS'
-        run: plutil -lint packaging/macos/Info.plist
+      - name: Cache Cargo dependencies and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ci-linux-${{ steps.rust.outputs.rustc_hash }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ci-linux-${{ steps.rust.outputs.rustc_hash }}-
 
       - name: Validate Linux metadata
-        if: runner.os == 'Linux'
         run: |
           desktop-file-validate packaging/linux/org.davep.guides.desktop
           appstreamcli validate --no-net packaging/linux/org.davep.guides.metainfo.xml
@@ -63,4 +95,4 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked

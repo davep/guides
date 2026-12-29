@@ -10,6 +10,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
 
 jobs:
   verify-release:
@@ -67,12 +68,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Ensure stable Rust toolchain with universal targets
+      - name: Ensure Rust toolchain (>= 1.95) with universal targets
+        id: rust
         run: |
-          rustup update stable --no-self-update
-          rustup default stable
+          CURRENT="$(rustc --version | awk '{print $2}')"
+          if [[ "$(printf '%s\n' "1.95.0" "$CURRENT" | sort -V | head -n 1)" != "1.95.0" ]]; then
+            rustup update stable --no-self-update
+            rustup default stable
+          fi
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           rustc --version
+          RUSTC_HASH="$(rustc -Vv | shasum -a 256 | cut -c1-16)"
+          echo "rustc_hash=${RUSTC_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo dependencies and release build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/aarch64-apple-darwin/release/deps/
+            target/aarch64-apple-darwin/release/build/
+            target/x86_64-apple-darwin/release/deps/
+            target/x86_64-apple-darwin/release/build/
+          key: release-macos-${{ steps.rust.outputs.rustc_hash }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            release-macos-${{ steps.rust.outputs.rustc_hash }}-
 
       - name: Validate macOS Info.plist
         run: plutil -lint packaging/macos/Info.plist
@@ -132,16 +154,45 @@ jobs:
           desktop-file-validate packaging/linux/org.davep.guides.desktop
           appstreamcli validate --no-net packaging/linux/org.davep.guides.metainfo.xml
 
-      - name: Ensure stable Rust toolchain
+      - name: Ensure Rust toolchain (>= 1.95)
+        id: rust
         run: |
-          rustup update stable --no-self-update
-          rustup default stable
+          CURRENT="$(rustc --version | awk '{print $2}')"
+          if [[ "$(printf '%s\n' "1.95.0" "$CURRENT" | sort -V | head -n 1)" != "1.95.0" ]]; then
+            rustup update stable --no-self-update
+            rustup default stable
+          fi
           rustc --version
+          RUSTC_HASH="$(rustc -Vv | sha256sum | cut -c1-16)"
+          echo "rustc_hash=${RUSTC_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo dependencies and release build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/release/deps/
+            target/release/build/
+          key: release-linux-${{ matrix.os }}-${{ matrix.arch }}-${{ steps.rust.outputs.rustc_hash }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            release-linux-${{ matrix.os }}-${{ matrix.arch }}-${{ steps.rust.outputs.rustc_hash }}-
 
       - name: Build release binary
         run: cargo build --release --locked
 
+      - name: Cache Cargo packager binaries
+        id: packagers-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-deb
+            ~/.cargo/bin/cargo-generate-rpm
+          key: release-packagers-${{ matrix.os }}-${{ matrix.arch }}-deb3.8.0-rpm0.21.1
+
       - name: Install pinned Cargo packagers
+        if: steps.packagers-cache.outputs.cache-hit != 'true'
         run: |
           cargo install --locked cargo-deb --version 3.8.0
           cargo install --locked cargo-generate-rpm --version 0.21.1
