@@ -1,9 +1,8 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -13,12 +12,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  verify-tag:
-    name: Verify tag and version
+  verify-release:
+    name: Verify release tag and version
     runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.version.outputs.version }}
-      is_tag: ${{ steps.version.outputs.is_tag }}
+      tag: ${{ steps.version.outputs.tag }}
+      is_release: ${{ steps.version.outputs.is_release }}
       is_prerelease: ${{ steps.version.outputs.is_prerelease }}
     steps:
       - name: Checkout repository
@@ -26,8 +26,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check Cargo.toml version against git tag
+      - name: Check Cargo.toml version against release tag
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           CRATE_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
           if [[ ! "$CRATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -36,26 +39,27 @@ jobs:
           fi
           echo "version=$CRATE_VERSION" >> "$GITHUB_OUTPUT"
 
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            EXPECTED_TAG="v${CRATE_VERSION}"
-            if [[ "${GITHUB_REF_NAME}" != "$EXPECTED_TAG" ]]; then
-              echo "Tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${CRATE_VERSION} (expected ${EXPECTED_TAG})" >&2
+          if [[ "${EVENT_NAME}" == "release" ]]; then
+            if [[ "${GITHUB_REF_NAME}" != "v${CRATE_VERSION}" && "${GITHUB_REF_NAME}" != "${CRATE_VERSION}" ]]; then
+              echo "Release tag '${GITHUB_REF_NAME}' does not match Cargo.toml version '${CRATE_VERSION}' (expected 'v${CRATE_VERSION}' or '${CRATE_VERSION}')" >&2
               exit 1
             fi
-            echo "is_tag=true" >> "$GITHUB_OUTPUT"
-            if [[ "${CRATE_VERSION}" == *-* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            if [[ "${RELEASE_PRERELEASE}" == "true" || "${CRATE_VERSION}" == *-* ]]; then
               echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             else
               echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
             fi
           else
-            echo "is_tag=false" >> "$GITHUB_OUTPUT"
+            echo "tag=v${CRATE_VERSION}" >> "$GITHUB_OUTPUT"
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
             echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
   build-macos:
     name: Build macOS (universal)
-    needs: verify-tag
+    needs: verify-release
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -78,7 +82,7 @@ jobs:
 
       - name: Verify bundle signature and DMG
         env:
-          VERSION: ${{ needs.verify-tag.outputs.version }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
         run: |
           codesign --verify --deep --strict target/bundle/Guides.app
           lipo -info target/bundle/Guides.app/Contents/MacOS/guides
@@ -93,7 +97,7 @@ jobs:
 
   build-linux:
     name: Build Linux (${{ matrix.arch }})
-    needs: verify-tag
+    needs: verify-release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -181,8 +185,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release
-    needs: [verify-tag, build-macos, build-linux]
+    name: Upload Release Assets & Update Homebrew
+    needs: [verify-release, build-macos, build-linux]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -202,7 +206,8 @@ jobs:
 
       - name: Generate SHA256SUMS.txt and render Homebrew Cask
         env:
-          VERSION: ${{ needs.verify-tag.outputs.version }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          TAG: ${{ needs.verify-release.outputs.tag }}
         run: |
           DMG_FILE="Guides-${VERSION}-macos-universal.dmg"
 
@@ -214,13 +219,14 @@ jobs:
           DMG_SHA256="$(sha256sum "dist/${DMG_FILE}" | awk '{print $1}')"
           sed \
             -e "s/@VERSION@/${VERSION}/g" \
+            -e "s/@TAG@/${TAG}/g" \
             -e "s/@SHA256@/${DMG_SHA256}/g" \
             packaging/homebrew/guides.rb.tmpl > dist/guides.rb
 
           cat dist/SHA256SUMS.txt
 
       - name: Upload dry-run bundle summary (workflow_dispatch)
-        if: needs.verify-tag.outputs.is_tag != 'true'
+        if: needs.verify-release.outputs.is_release != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-dry-run
@@ -229,7 +235,7 @@ jobs:
             dist/guides.rb
 
       - name: Attest build provenance for release artifacts
-        if: needs.verify-tag.outputs.is_tag == 'true'
+        if: needs.verify-release.outputs.is_release == 'true'
         uses: actions/attest-build-provenance@173725a1209d09b31e93730fe7f1ff3ec2cae742 # v2.2.0
         with:
           subject-path: |
@@ -239,52 +245,19 @@ jobs:
             dist/*.AppImage
             dist/*.tar.gz
 
-      - name: Create GitHub Release
-        if: needs.verify-tag.outputs.is_tag == 'true'
+      - name: Upload assets to GitHub Release
+        if: needs.verify-release.outputs.is_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.verify-tag.outputs.version }}
-          IS_PRERELEASE: ${{ needs.verify-tag.outputs.is_prerelease }}
+          TAG: ${{ needs.verify-release.outputs.tag }}
         run: |
-          TAG="v${VERSION}"
-          PRERELEASE_FLAG=()
-          if [[ "${IS_PRERELEASE}" == "true" ]]; then
-            PRERELEASE_FLAG=(--prerelease)
-          fi
-
-          cat > /tmp/release-notes.md <<EOF
-          ## Guides ${VERSION}
-
-          ### macOS (Universal: Apple Silicon & Intel)
-          - **Homebrew:** \`brew install --cask davep/tap/guides\`
-          - **Direct download:** Open \`Guides-${VERSION}-macos-universal.dmg\` and drag \`Guides.app\` to \`/Applications\`. Because this build is ad-hoc signed rather than Apple-notarized, clear quarantine once after copying:
-            \`\`\`sh
-            xattr -dr com.apple.quarantine /Applications/Guides.app
-            \`\`\`
-
-          ### Linux (\`x86_64\` and \`aarch64\`)
-          - **Debian / Ubuntu:** \`sudo apt install ./guides_${VERSION}_<arch>.deb\`
-          - **Fedora / RHEL / openSUSE:** \`sudo dnf install ./guides-${VERSION}*.<arch>.rpm\`
-          - **AppImage:** \`chmod +x Guides-${VERSION}-linux-<arch>.AppImage && ./Guides-${VERSION}-linux-<arch>.AppImage\`
-          - **Tarball:** Extract \`guides-${VERSION}-linux-<arch>.tar.gz\`, place \`guides\` on your \`PATH\`, and run \`./install-desktop.sh\`.
-
-          ### Verification
-          Checksums are provided in \`SHA256SUMS.txt\`. Build provenance can also be verified with the GitHub CLI:
-          \`\`\`sh
-          gh attestation verify <downloaded-file> --repo davep/guides
-          \`\`\`
-          EOF
-
-          gh release create "$TAG" dist/* \
-            --title "Guides ${VERSION}" \
-            --notes-file /tmp/release-notes.md \
-            "${PRERELEASE_FLAG[@]}"
+          gh release upload "$TAG" dist/* --clobber
 
       - name: Update Homebrew Cask in davep/homebrew-tap
-        if: needs.verify-tag.outputs.is_tag == 'true' && needs.verify-tag.outputs.is_prerelease != 'true'
+        if: needs.verify-release.outputs.is_release == 'true' && needs.verify-release.outputs.is_prerelease != 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          VERSION: ${{ needs.verify-tag.outputs.version }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
         run: |
           if [[ -z "${GH_TOKEN}" ]]; then
             echo "HOMEBREW_TAP_TOKEN is not configured; skipping davep/homebrew-tap update."
