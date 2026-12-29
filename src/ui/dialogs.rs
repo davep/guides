@@ -1,0 +1,445 @@
+//! Modal & auxiliary dialogs: Guide Credits, Preferences (theme, classic DOS view,
+//! editable 16-colour DOS palette, monospace font picker), Add/Rename Bookmark, and About.
+
+use std::path::PathBuf;
+
+use egui::{Context, Grid, Key, RichText, ScrollArea, Window};
+
+use crate::guide_engine::GuideMetadata;
+use crate::render::FontCatalog;
+use crate::render::fonts::GUIDE_FONT_FAMILY;
+use crate::render::palette::{DOS_COLOUR_NAMES, ThemeMode};
+use crate::storage::{AppConfig, BookmarkStore, SidebarSide};
+use crate::ui::AppAction;
+
+/// State for the Add / Rename Bookmark dialog.
+#[derive(Debug, Clone)]
+pub enum BookmarkDialogMode {
+    Add {
+        name: String,
+        guide_path: PathBuf,
+        guide_title: String,
+        entry_offset: u64,
+        line_index: Option<usize>,
+    },
+    Rename {
+        id: u64,
+        name: String,
+    },
+}
+
+/// Active dialog windows tracked by `GuidesApp`.
+#[derive(Default)]
+pub struct DialogState {
+    pub credits: Option<GuideMetadata>,
+    pub preferences_open: bool,
+    pub bookmark: Option<BookmarkDialogMode>,
+    pub about_open: bool,
+}
+
+/// Render all open dialogs on top of the main viewport.
+pub fn show_dialogs(
+    ctx: &Context,
+    dialogs: &mut DialogState,
+    config: &mut AppConfig,
+    bookmarks: &mut BookmarkStore,
+    font_catalog: &FontCatalog,
+    actions: &mut Vec<AppAction>,
+) {
+    show_credits_dialog(ctx, &mut dialogs.credits, actions);
+    show_preferences_dialog(
+        ctx,
+        &mut dialogs.preferences_open,
+        config,
+        font_catalog,
+        actions,
+    );
+    show_bookmark_dialog(ctx, &mut dialogs.bookmark, bookmarks, actions);
+    show_about_dialog(ctx, &mut dialogs.about_open);
+}
+
+fn show_credits_dialog(
+    ctx: &Context,
+    credits_meta: &mut Option<GuideMetadata>,
+    actions: &mut Vec<AppAction>,
+) {
+    let Some(meta) = credits_meta.clone() else {
+        return;
+    };
+    let mut open = true;
+    Window::new(format!("Guide Credits — {}", meta.display_title()))
+        .id(egui::Id::unique("guide_credits_dialog"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(520.0)
+        .show(ctx, |ui| {
+            Grid::new("credits_meta_grid")
+                .num_columns(2)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    ui.strong("Title:");
+                    ui.label(meta.display_title());
+                    ui.end_row();
+
+                    ui.strong("Made With:");
+                    ui.label(format!("{} ({})", meta.made_with, meta.magic_string));
+                    ui.end_row();
+
+                    ui.strong("Menus:");
+                    ui.label(meta.menus.len().to_string());
+                    ui.end_row();
+
+                    ui.strong("File:");
+                    ui.label(meta.path.display().to_string());
+                    ui.end_row();
+                });
+
+            ui.separator();
+            ui.strong("Credits:");
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                let font =
+                    egui::FontId::new(13.0, egui::FontFamily::Name(GUIDE_FONT_FAMILY.into()));
+                for line in &meta.credits {
+                    ui.label(RichText::new(line).font(font.clone()));
+                }
+            });
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Copy Credits").clicked() {
+                    actions.push(AppAction::CopyToClipboard {
+                        text: meta.credits_text(),
+                        label: "Copied guide credits to clipboard".into(),
+                    });
+                }
+                if ui.button("Close").clicked() {
+                    *credits_meta = None;
+                }
+            });
+        });
+
+    if !open {
+        *credits_meta = None;
+    }
+}
+
+fn show_preferences_dialog(
+    ctx: &Context,
+    open: &mut bool,
+    config: &mut AppConfig,
+    font_catalog: &FontCatalog,
+    actions: &mut Vec<AppAction>,
+) {
+    if !*open {
+        return;
+    }
+
+    let mut appearance_changed = false;
+    let mut dirty = false;
+
+    Window::new("Preferences")
+        .id(egui::Id::unique("preferences_dialog"))
+        .open(open)
+        .collapsible(false)
+        .resizable(true)
+        .default_width(520.0)
+        .default_height(520.0)
+        .show(ctx, |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                ui.heading("Appearance");
+                Grid::new("prefs_appearance_grid")
+                    .num_columns(2)
+                    .spacing([16.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label("UI Theme:");
+                        ui.horizontal(|ui| {
+                            for mode in [ThemeMode::System, ThemeMode::Dark, ThemeMode::Light] {
+                                if ui
+                                    .selectable_value(&mut config.theme, mode, mode.label())
+                                    .changed()
+                                {
+                                    appearance_changed = true;
+                                    dirty = true;
+                                }
+                            }
+                        });
+                        ui.end_row();
+
+                        ui.label("Entry Colour Scheme:");
+                        if ui
+                            .checkbox(
+                                &mut config.classic_dos_view,
+                                "Classic Norton Guide DOS view (blue background)",
+                            )
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        ui.end_row();
+
+                        ui.label("Guide Font:");
+                        egui::ComboBox::from_id_salt("prefs_font_combo")
+                            .selected_text(&config.font_family)
+                            .width(260.0)
+                            .show_ui(ui, |ui| {
+                                for family in font_catalog.families() {
+                                    if ui
+                                        .selectable_value(
+                                            &mut config.font_family,
+                                            family.clone(),
+                                            family,
+                                        )
+                                        .changed()
+                                    {
+                                        appearance_changed = true;
+                                        dirty = true;
+                                    }
+                                }
+                            });
+                        ui.end_row();
+
+                        ui.label("Font Size:");
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut config.font_size, 10.0..=28.0)
+                                    .suffix(" pt")
+                                    .step_by(0.5),
+                            )
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        ui.end_row();
+
+                        ui.label("Sidebar Position:");
+                        ui.horizontal(|ui| {
+                            if ui
+                                .selectable_value(
+                                    &mut config.sidebar_side,
+                                    SidebarSide::Left,
+                                    "Left",
+                                )
+                                .changed()
+                            {
+                                dirty = true;
+                            }
+                            if ui
+                                .selectable_value(
+                                    &mut config.sidebar_side,
+                                    SidebarSide::Right,
+                                    "Right",
+                                )
+                                .changed()
+                            {
+                                dirty = true;
+                            }
+                        });
+                        ui.end_row();
+                    });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.heading("Search Behaviour");
+                if ui
+                    .checkbox(
+                        &mut config.short_entry_prefer_bol,
+                        "Prefer beginning-of-line hits when searching Short entries (WEG style)",
+                    )
+                    .changed()
+                {
+                    dirty = true;
+                }
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.heading("DOS 16-Colour Palette");
+                    if ui.button("Reset to Defaults").clicked() {
+                        config.dos_palette.reset();
+                        dirty = true;
+                    }
+                });
+                ui.weak("Used for explicit ^aXX colour attributes and Classic DOS mode.");
+                ui.add_space(4.0);
+
+                Grid::new("prefs_dos_palette_grid")
+                    .num_columns(4)
+                    .spacing([12.0, 6.0])
+                    .show(ui, |ui| {
+                        for row in 0..8 {
+                            for col in [row, row + 8] {
+                                ui.label(DOS_COLOUR_NAMES[col]);
+                                if ui
+                                    .color_edit_button_srgb(&mut config.dos_palette.colors[col])
+                                    .changed()
+                                {
+                                    dirty = true;
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+        });
+
+    if appearance_changed {
+        actions.push(AppAction::ApplyAppearance);
+    }
+    if dirty {
+        actions.push(AppAction::MarkDirty);
+    }
+}
+
+fn show_bookmark_dialog(
+    ctx: &Context,
+    dialog: &mut Option<BookmarkDialogMode>,
+    bookmarks: &mut BookmarkStore,
+    actions: &mut Vec<AppAction>,
+) {
+    let Some(mode) = dialog.as_mut() else {
+        return;
+    };
+
+    let title = match mode {
+        BookmarkDialogMode::Add { .. } => "Add Bookmark",
+        BookmarkDialogMode::Rename { .. } => "Rename Bookmark",
+    };
+
+    let mut open = true;
+    let mut commit = false;
+    let mut cancelled = false;
+
+    Window::new(title)
+        .id(egui::Id::unique("bookmark_modal_dialog"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(380.0)
+        .show(ctx, |ui| {
+            match mode {
+                BookmarkDialogMode::Add {
+                    name,
+                    guide_title,
+                    entry_offset,
+                    ..
+                } => {
+                    ui.weak(format!("{guide_title} — offset 0x{entry_offset:X}"));
+                    ui.add_space(4.0);
+                    ui.label("Bookmark name:");
+                    let resp =
+                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                    if resp.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        commit = true;
+                    }
+                }
+                BookmarkDialogMode::Rename { name, .. } => {
+                    ui.label("New bookmark name:");
+                    let resp =
+                        ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                    if resp.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        commit = true;
+                    }
+                }
+            }
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let can_save = match mode {
+                    BookmarkDialogMode::Add { name, .. }
+                    | BookmarkDialogMode::Rename { name, .. } => !name.trim().is_empty(),
+                };
+                if ui
+                    .add_enabled(can_save, egui::Button::new("Save"))
+                    .clicked()
+                {
+                    commit = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancelled = true;
+                }
+            });
+        });
+
+    if commit {
+        if let Some(finished) = dialog.take() {
+            match finished {
+                BookmarkDialogMode::Add {
+                    name,
+                    guide_path,
+                    guide_title,
+                    entry_offset,
+                    line_index,
+                } => {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() {
+                        bookmarks.add(
+                            trimmed.to_string(),
+                            guide_path,
+                            guide_title,
+                            entry_offset,
+                            line_index,
+                        );
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                BookmarkDialogMode::Rename { id, name } => {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() && bookmarks.rename(id, trimmed.to_string()) {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+            }
+        }
+    } else if !open || cancelled {
+        *dialog = None;
+    }
+}
+
+fn show_about_dialog(ctx: &Context, open: &mut bool) {
+    if !*open {
+        return;
+    }
+    Window::new("About guides")
+        .id(egui::Id::unique("about_dialog"))
+        .open(open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(440.0)
+        .show(ctx, |ui| {
+            ui.heading("guides");
+            ui.label("Cross-platform GUI Norton Guide (.ng) reader");
+            ui.weak(format!(
+                "Version {} • Built with Rust, egui, and norton-guide",
+                env!("CARGO_PKG_VERSION")
+            ));
+            ui.add_space(10.0);
+            ui.separator();
+            ui.strong("Keyboard Shortcuts");
+            ui.add_space(4.0);
+            Grid::new("about_shortcuts_grid")
+                .num_columns(2)
+                .spacing([20.0, 4.0])
+                .show(ui, |ui| {
+                    let shortcuts = [
+                        ("Cmd/Ctrl + O", "Open Norton Guide file"),
+                        ("Cmd/Ctrl + W", "Close current tab / window"),
+                        ("Cmd/Ctrl + F", "Find in current entry"),
+                        ("F3 / Shift+F3", "Find next / previous match in entry"),
+                        ("Cmd/Ctrl + Shift + F", "Global search (Guide / Directory)"),
+                        ("Cmd/Ctrl + D", "Bookmark current entry"),
+                        ("Cmd/Ctrl + B", "Toggle Directory / Bookmarks sidebar"),
+                        ("Alt+Left / Alt+Right", "Back / Forward history"),
+                        ("Esc / Backspace", "Up to parent entry"),
+                        ("[ / ]", "Previous / Next entry in guide"),
+                        ("Up / Down + Enter", "Select line / open Short entry link"),
+                        ("Cmd/Ctrl + = / - / 0", "Zoom guide font size"),
+                    ];
+                    for (keys, desc) in shortcuts {
+                        ui.code(keys);
+                        ui.label(desc);
+                        ui.end_row();
+                    }
+                });
+        });
+}

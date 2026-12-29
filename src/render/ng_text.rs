@@ -1,0 +1,419 @@
+//! Norton Guide control-code parser (`^aXX`, `^b`, `^r`, `^u`, `^n`, `^cXX`, `^^`)
+//! and `egui::text::LayoutJob` builder supporting Classic DOS and Modern themes
+//! plus inline search match highlighting.
+
+use std::ops::Range;
+
+use egui::text::LayoutJob;
+use egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
+use norton_guide::parser::{ParseEvent, Parser};
+
+use crate::render::fonts::{GUIDE_BOLD_FONT_FAMILY, GUIDE_FONT_FAMILY};
+use crate::render::palette::DosPalette;
+
+/// Text attribute active for a parsed span inside a Norton Guide line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextStyle {
+    Normal,
+    Bold,
+    Reverse,
+    Underline,
+    /// Explicit 8-bit DOS foreground/background attribute (`^aXX`).
+    DosColour(u8),
+}
+
+/// A contiguous run of Unicode text with a single Norton Guide style.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyledSpan {
+    pub text: String,
+    pub style: TextStyle,
+}
+
+/// Parse a raw Norton Guide line into `(plain_text, styled_spans)`.
+///
+/// Adjacent text events sharing the same `TextStyle` are coalesced to keep
+/// rendering fast and memory usage small.
+pub fn parse_ng_line(raw: &str) -> (String, Vec<StyledSpan>) {
+    let mut plain = String::with_capacity(raw.len());
+    let mut spans: Vec<StyledSpan> = Vec::new();
+    let mut current_style = TextStyle::Normal;
+
+    for event in Parser::new(raw) {
+        match event {
+            ParseEvent::Text(slice) => {
+                if slice.is_empty() {
+                    continue;
+                }
+                plain.push_str(slice);
+                if let Some(last) = spans.last_mut()
+                    && last.style == current_style
+                {
+                    last.text.push_str(slice);
+                } else {
+                    spans.push(StyledSpan {
+                        text: slice.to_string(),
+                        style: current_style,
+                    });
+                }
+            }
+            ParseEvent::Colour(attr) => {
+                current_style = TextStyle::DosColour(attr);
+            }
+            ParseEvent::Normal => {
+                current_style = TextStyle::Normal;
+            }
+            ParseEvent::Bold(enabled) => {
+                current_style = if enabled {
+                    TextStyle::Bold
+                } else {
+                    TextStyle::Normal
+                };
+            }
+            ParseEvent::Reverse(enabled) => {
+                current_style = if enabled {
+                    TextStyle::Reverse
+                } else {
+                    TextStyle::Normal
+                };
+            }
+            ParseEvent::Underline(enabled) => {
+                current_style = if enabled {
+                    TextStyle::Underline
+                } else {
+                    TextStyle::Normal
+                };
+            }
+        }
+    }
+
+    (plain, spans)
+}
+
+/// Resolved colours and typography settings for rendering an entry line.
+#[derive(Debug, Clone)]
+pub struct GuideRenderStyle<'a> {
+    pub palette: &'a DosPalette,
+    pub classic_dos: bool,
+    pub dark_mode: bool,
+    pub font_size: f32,
+}
+
+impl GuideRenderStyle<'_> {
+    /// Background fill for the entry canvas.
+    pub fn canvas_background(&self) -> Color32 {
+        if self.classic_dos {
+            self.palette.color(1) // Classic Norton Guide DOS Blue (#0000AA)
+        } else if self.dark_mode {
+            Color32::from_rgb(24, 26, 32)
+        } else {
+            Color32::from_rgb(250, 250, 248)
+        }
+    }
+
+    /// Background fill for a selected/highlighted row.
+    pub fn selected_row_background(&self) -> Color32 {
+        if self.classic_dos {
+            self.palette.color(3) // Classic DOS Cyan highlight bar (#00AAAA)
+        } else if self.dark_mode {
+            Color32::from_rgb(46, 68, 102)
+        } else {
+            Color32::from_rgb(210, 228, 252)
+        }
+    }
+
+    /// Background fill for a hovered Short-entry link row.
+    pub fn hovered_row_background(&self) -> Color32 {
+        if self.classic_dos {
+            Color32::from_rgb(0x00, 0x33, 0xCC)
+        } else if self.dark_mode {
+            Color32::from_rgb(36, 44, 58)
+        } else {
+            Color32::from_rgb(235, 241, 248)
+        }
+    }
+
+    /// Default foreground colour for normal text.
+    pub fn default_fg(&self) -> Color32 {
+        if self.classic_dos {
+            self.palette.color(15) // White on Blue
+        } else if self.dark_mode {
+            Color32::from_rgb(228, 232, 238)
+        } else {
+            Color32::from_rgb(30, 34, 42)
+        }
+    }
+
+    /// Compute `(foreground, background, underline, use_bold_font)` for a given `TextStyle`.
+    pub fn resolve_style(
+        &self,
+        style: TextStyle,
+        row_selected: bool,
+    ) -> (Color32, Color32, bool, bool) {
+        let base_bg = if row_selected {
+            self.selected_row_background()
+        } else {
+            Color32::TRANSPARENT
+        };
+
+        if self.classic_dos {
+            match style {
+                TextStyle::Normal => {
+                    let fg = if row_selected {
+                        self.palette.color(0)
+                    } else {
+                        self.palette.color(7)
+                    };
+                    (fg, base_bg, false, false)
+                }
+                TextStyle::Bold => {
+                    let fg = if row_selected {
+                        self.palette.color(15)
+                    } else {
+                        self.palette.color(14) // Classic Yellow for ^b
+                    };
+                    (fg, base_bg, false, true)
+                }
+                TextStyle::Underline => {
+                    let fg = if row_selected {
+                        self.palette.color(15)
+                    } else {
+                        self.palette.color(11) // Light Cyan for ^u
+                    };
+                    (fg, base_bg, true, false)
+                }
+                TextStyle::Reverse => {
+                    // Authentic reverse video: black on light grey (or inverted when selected)
+                    if row_selected {
+                        (self.palette.color(15), self.palette.color(0), false, false)
+                    } else {
+                        (self.palette.color(0), self.palette.color(7), false, false)
+                    }
+                }
+                TextStyle::DosColour(attr) => {
+                    let (fg, bg) = self.palette.decode_attr(attr);
+                    (fg, bg, false, false)
+                }
+            }
+        } else {
+            match style {
+                TextStyle::Normal => (self.default_fg(), base_bg, false, false),
+                TextStyle::Bold => {
+                    let fg = if self.dark_mode {
+                        Color32::from_rgb(255, 224, 130)
+                    } else {
+                        Color32::from_rgb(16, 62, 138)
+                    };
+                    (fg, base_bg, false, true)
+                }
+                TextStyle::Underline => {
+                    let fg = if self.dark_mode {
+                        Color32::from_rgb(122, 214, 240)
+                    } else {
+                        Color32::from_rgb(0, 110, 130)
+                    };
+                    (fg, base_bg, true, false)
+                }
+                TextStyle::Reverse => (self.canvas_background(), self.default_fg(), false, false),
+                TextStyle::DosColour(attr) => {
+                    let (fg, bg) = self.palette.decode_attr(attr);
+                    (fg, bg, false, false)
+                }
+            }
+        }
+    }
+}
+
+/// Build an unwrapped monospace `LayoutJob` for a single Norton Guide line,
+/// optionally overlaying in-entry search match highlights (byte ranges in `plain`).
+pub fn build_line_layout_job(
+    spans: &[StyledSpan],
+    style: &GuideRenderStyle<'_>,
+    row_selected: bool,
+    highlights: &[Range<usize>],
+    active_highlight: Option<&Range<usize>>,
+) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+
+    let normal_font = FontId::new(style.font_size, FontFamily::Name(GUIDE_FONT_FAMILY.into()));
+    let bold_font = FontId::new(
+        style.font_size,
+        FontFamily::Name(GUIDE_BOLD_FONT_FAMILY.into()),
+    );
+
+    let mut plain_cursor = 0usize;
+
+    for span in spans {
+        let span_start = plain_cursor;
+        let span_end = span_start + span.text.len();
+        plain_cursor = span_end;
+
+        let (fg, bg, underline, is_bold) = style.resolve_style(span.style, row_selected);
+        let font_id = if is_bold {
+            bold_font.clone()
+        } else {
+            normal_font.clone()
+        };
+
+        let make_format = |fg: Color32, bg: Color32| TextFormat {
+            font_id: font_id.clone(),
+            color: fg,
+            background: bg,
+            underline: if underline {
+                Stroke::new(1.0, fg)
+            } else {
+                Stroke::NONE
+            },
+            ..Default::default()
+        };
+
+        if highlights.is_empty() {
+            job.append(&span.text, 0.0, make_format(fg, bg));
+            continue;
+        }
+
+        // Split this span cleanly across any overlapping search match ranges.
+        let mut local_pos = span_start;
+        for hl in highlights {
+            if hl.end <= local_pos {
+                continue;
+            }
+            if hl.start >= span_end {
+                break;
+            }
+
+            let overlap_start = hl.start.max(local_pos);
+            let overlap_end = hl.end.min(span_end);
+
+            if overlap_start > local_pos {
+                let slice = &span.text[(local_pos - span_start)..(overlap_start - span_start)];
+                job.append(slice, 0.0, make_format(fg, bg));
+            }
+
+            if overlap_end > overlap_start {
+                let is_active = active_highlight.is_some_and(|a| a == hl);
+                let (hl_fg, hl_bg) = if is_active {
+                    (Color32::BLACK, Color32::from_rgb(255, 168, 38))
+                } else {
+                    (Color32::BLACK, Color32::from_rgb(255, 240, 120))
+                };
+                let slice = &span.text[(overlap_start - span_start)..(overlap_end - span_start)];
+                job.append(slice, 0.0, make_format(hl_fg, hl_bg));
+            }
+
+            local_pos = overlap_end;
+        }
+
+        if local_pos < span_end {
+            let slice = &span.text[(local_pos - span_start)..];
+            job.append(slice, 0.0, make_format(fg, bg));
+        }
+    }
+
+    // Preserve empty line height so blank lines in entries keep vertical spacing.
+    if job.text.is_empty() {
+        job.append(
+            " ",
+            0.0,
+            TextFormat {
+                font_id: normal_font,
+                color: Color32::TRANSPARENT,
+                ..Default::default()
+            },
+        );
+    }
+
+    job
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_colour_bold_underline_reverse_and_literal_caret() {
+        let raw = "Hello ^a1EWorld^a1E ^bBold^b ^uUnder^u ^rRev^r ^^end";
+        let (plain, spans) = parse_ng_line(raw);
+        assert_eq!(plain, "Hello World Bold Under Rev ^end");
+
+        assert_eq!(
+            spans,
+            vec![
+                StyledSpan {
+                    text: "Hello ".to_string(),
+                    style: TextStyle::Normal,
+                },
+                StyledSpan {
+                    text: "World".to_string(),
+                    style: TextStyle::DosColour(0x1E),
+                },
+                StyledSpan {
+                    text: " ".to_string(),
+                    style: TextStyle::Normal,
+                },
+                StyledSpan {
+                    text: "Bold".to_string(),
+                    style: TextStyle::Bold,
+                },
+                StyledSpan {
+                    text: " ".to_string(),
+                    style: TextStyle::Normal,
+                },
+                StyledSpan {
+                    text: "Under".to_string(),
+                    style: TextStyle::Underline,
+                },
+                StyledSpan {
+                    text: " ".to_string(),
+                    style: TextStyle::Normal,
+                },
+                StyledSpan {
+                    text: "Rev".to_string(),
+                    style: TextStyle::Reverse,
+                },
+                StyledSpan {
+                    text: " ^end".to_string(),
+                    style: TextStyle::Normal,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_ctrl_c_cp437_chars() {
+        let (plain, spans) = parse_ng_line("^cC4^cC4^c41");
+        assert_eq!(plain, "──A");
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].style, TextStyle::Normal);
+    }
+
+    #[test]
+    fn layout_job_splits_highlights_across_styled_spans() {
+        let (_, spans) = parse_ng_line("abc^bdef^bghi");
+        let palette = DosPalette::default();
+        let style = GuideRenderStyle {
+            palette: &palette,
+            classic_dos: true,
+            dark_mode: true,
+            font_size: 14.0,
+        };
+        let target = 2..7; // crosses Normal("abc"), Bold("def"), Normal("ghi")
+        let hl = std::slice::from_ref(&target);
+        let job = build_line_layout_job(&spans, &style, false, hl, Some(&target));
+        assert_eq!(job.text, "abcdefghi");
+        // Expect 5 sections: "ab", "c", "def", "g", "hi"
+        assert_eq!(job.sections.len(), 5);
+        assert_eq!(
+            job.sections[1].format.background,
+            Color32::from_rgb(255, 168, 38)
+        );
+        assert_eq!(
+            job.sections[2].format.background,
+            Color32::from_rgb(255, 168, 38)
+        );
+        assert_eq!(
+            job.sections[3].format.background,
+            Color32::from_rgb(255, 168, 38)
+        );
+    }
+}
