@@ -4,24 +4,33 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "macos"))]
 use egui::{
     CentralPanel, Context, Key, Layout, MenuBar, RichText, ThemePreference, Ui, ViewportBuilder,
     ViewportCommand, ViewportId,
+};
+#[cfg(target_os = "macos")]
+use egui::{
+    CentralPanel, Context, RichText, ThemePreference, Ui, ViewportBuilder, ViewportCommand,
+    ViewportId,
 };
 use egui_dock::{DockArea, DockState, NodePath, Style as DockStyle};
 
 use crate::guide_engine::GuideHandle;
 use crate::render::{FontCatalog, ThemeMode, apply_guide_font};
 use crate::search::{SearchEvent, SearchManager, SearchRequest, SearchScope};
+#[cfg(not(target_os = "macos"))]
+use crate::storage::SidebarSide;
 use crate::storage::{
     AppConfig, BookmarkStore, DetachedWindowSnapshot, GuideDirectory, GuideInstanceId,
-    SavedDockNode, SessionState, SidebarSide, StoragePaths, WindowRect, read_json_or_default,
-    write_json_atomic,
+    SavedDockNode, SessionState, StoragePaths, WindowRect, read_json_or_default, write_json_atomic,
 };
 use crate::ui::AppAction;
 use crate::ui::dialogs::{BookmarkDialogMode, DialogState, show_dialogs};
 use crate::ui::dock::GuideTabViewer;
 use crate::ui::guide_view::{GuideTabState, show_guide_view};
+#[cfg(target_os = "macos")]
+use crate::ui::macos_menu::{MacMenuBar, MacMenuCommand, MenuStateSnapshot};
 use crate::ui::search_panel::{GlobalSearchPanelState, show_search_panel};
 use crate::ui::shortcuts::{handle_global_shortcuts, handle_guide_shortcuts};
 use crate::ui::sidebar::show_sidebar;
@@ -56,6 +65,8 @@ pub struct GuidesApp {
     search_manager: SearchManager,
     dialogs: DialogState,
     font_catalog: FontCatalog,
+    #[cfg(target_os = "macos")]
+    mac_menu: MacMenuBar,
 
     toast: Option<StatusToast>,
     dirty: bool,
@@ -103,6 +114,8 @@ impl GuidesApp {
             .max(instances.keys().map(|id| id.0 + 1).max().unwrap_or(1));
 
         let search_panel = GlobalSearchPanelState::from_snapshot(session.global_search);
+        #[cfg(target_os = "macos")]
+        let mac_menu = MacMenuBar::new(&cc.egui_ctx);
 
         let mut app = Self {
             paths,
@@ -118,6 +131,8 @@ impl GuidesApp {
             search_manager: SearchManager::new(),
             dialogs: DialogState::default(),
             font_catalog,
+            #[cfg(target_os = "macos")]
+            mac_menu,
             toast: None,
             dirty: false,
             last_save: Instant::now(),
@@ -126,6 +141,9 @@ impl GuidesApp {
         for path in initial_files {
             app.open_guide(path, None, None, false);
         }
+
+        #[cfg(target_os = "macos")]
+        app.sync_mac_menu();
 
         app
     }
@@ -655,6 +673,7 @@ impl GuidesApp {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn show_top_menu_bar(&mut self, ui: &mut Ui, actions: &mut Vec<AppAction>) {
         let active_id = self.active_instance_id();
         let has_active = active_id.is_some();
@@ -1024,6 +1043,306 @@ impl GuidesApp {
         });
     }
 
+    #[cfg(target_os = "macos")]
+    fn poll_mac_menu(&mut self, ctx: &Context, actions: &mut Vec<AppAction>) {
+        let cmds = self.mac_menu.poll_commands();
+        if cmds.is_empty() {
+            return;
+        }
+        let active_id = self.active_instance_id();
+
+        for cmd in cmds {
+            match cmd {
+                MacMenuCommand::About => {
+                    self.dialogs.about_open = true;
+                }
+                MacMenuCommand::Preferences => {
+                    self.dialogs.preferences_open = true;
+                }
+                MacMenuCommand::Quit => {
+                    self.persist_all();
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+                MacMenuCommand::OpenGuide => actions.push(AppAction::BrowseOpenGuide),
+                MacMenuCommand::AddDirectoryFiles => {
+                    actions.push(AppAction::BrowseAddDirectoryFiles);
+                }
+                MacMenuCommand::AddDirectoryFolder => {
+                    actions.push(AppAction::BrowseAddDirectoryFolder);
+                }
+                MacMenuCommand::SaveEntryText => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get(&id)
+                        && let Some(entry) = &state.current_entry
+                    {
+                        actions.push(AppAction::SaveEntryToFile {
+                            suggested_name: format!("{}.txt", state.display_title()),
+                            content: entry.plain_text(),
+                            is_source: false,
+                        });
+                    }
+                }
+                MacMenuCommand::SaveEntrySource => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get(&id)
+                        && let Some(entry) = &state.current_entry
+                    {
+                        actions.push(AppAction::SaveEntryToFile {
+                            suggested_name: format!("{}.ngo", state.display_title()),
+                            content: entry.source_text(),
+                            is_source: true,
+                        });
+                    }
+                }
+                MacMenuCommand::CloseTab => {
+                    if let Some(id) = active_id {
+                        actions.push(AppAction::CloseInstance(id));
+                    }
+                }
+                MacMenuCommand::CopyEntryText => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get(&id)
+                        && let Some(entry) = &state.current_entry
+                    {
+                        actions.push(AppAction::CopyToClipboard {
+                            text: entry.plain_text(),
+                            label: "Copied entry text to clipboard".into(),
+                        });
+                    }
+                }
+                MacMenuCommand::CopyEntrySource => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get(&id)
+                        && let Some(entry) = &state.current_entry
+                    {
+                        actions.push(AppAction::CopyToClipboard {
+                            text: entry.source_text(),
+                            label: "Copied NG source to clipboard".into(),
+                        });
+                    }
+                }
+                MacMenuCommand::CopySelectedLine => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get(&id)
+                        && let Some(entry) = &state.current_entry
+                        && let Some(line_idx) = state.selected_line
+                        && let Some(line) = entry.lines.get(line_idx)
+                    {
+                        actions.push(AppAction::CopyToClipboard {
+                            text: line.plain.clone(),
+                            label: "Copied line to clipboard".into(),
+                        });
+                    }
+                }
+                MacMenuCommand::NavigateBack => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && state.go_back()
+                    {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::NavigateForward => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && state.go_forward()
+                    {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::NavigateParent => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && state.go_parent()
+                    {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::NavigatePrevious => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && state.go_previous()
+                    {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::NavigateNext => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && state.go_next()
+                    {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::NavigateHome => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && state.go_home()
+                    {
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::FindInEntry => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                    {
+                        state.find.open = true;
+                        state.find.request_focus = true;
+                        actions.push(AppAction::MarkDirty);
+                    }
+                }
+                MacMenuCommand::FindNextInEntry => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && !state.find.query.is_empty()
+                    {
+                        state.find.open = true;
+                        state.find_next(self.config.short_entry_prefer_bol);
+                    }
+                }
+                MacMenuCommand::FindPrevInEntry => {
+                    if let Some(id) = active_id
+                        && let Some(state) = self.instances.get_mut(&id)
+                        && !state.find.query.is_empty()
+                    {
+                        state.find.open = true;
+                        state.find_prev(self.config.short_entry_prefer_bol);
+                    }
+                }
+                MacMenuCommand::GlobalSearch => {
+                    self.search_panel.open = true;
+                    self.search_panel.request_focus = true;
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::AddBookmark => {
+                    if let Some(id) = active_id {
+                        actions.push(AppAction::PromptAddBookmark(id));
+                    }
+                }
+                MacMenuCommand::OpenBookmark(bm_id) => {
+                    if let Some(bm) = self.bookmarks.items.iter().find(|b| b.id == bm_id).cloned() {
+                        actions.push(AppAction::OpenGuide {
+                            path: bm.guide_path,
+                            offset: Some(bm.entry_offset),
+                            line: bm.line_index,
+                            force_new_tab: false,
+                        });
+                    }
+                }
+                MacMenuCommand::ToggleSidebar => {
+                    self.config.sidebar_visible = !self.config.sidebar_visible;
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::ToggleSearchPanel => {
+                    self.search_panel.open = !self.search_panel.open;
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::ToggleClassicDos => {
+                    self.config.classic_dos_view = !self.config.classic_dos_view;
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::SetSidebarSide(side) => {
+                    self.config.sidebar_side = side;
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::ZoomIn => {
+                    self.config.font_size = (self.config.font_size + 1.0).min(28.0);
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::ZoomOut => {
+                    self.config.font_size = (self.config.font_size - 1.0).max(10.0);
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::ZoomReset => {
+                    self.config.font_size = 14.0;
+                    actions.push(AppAction::MarkDirty);
+                }
+                MacMenuCommand::DetachCurrentGuide => {
+                    if let Some(id) = active_id {
+                        actions.push(AppAction::DetachToWindow(id));
+                    }
+                }
+                MacMenuCommand::AttachAllWindows => {
+                    let ids: Vec<_> = self
+                        .detached_windows
+                        .iter()
+                        .map(|w| w.instance_id)
+                        .collect();
+                    for id in ids {
+                        actions.push(AppAction::AttachToMainWindow(id));
+                    }
+                }
+                MacMenuCommand::CurrentGuideCredits => {
+                    if let Some(id) = active_id
+                        && let Some(meta) = self
+                            .instances
+                            .get(&id)
+                            .and_then(|s| s.handle.as_ref())
+                            .map(|h| h.metadata().clone())
+                    {
+                        actions.push(AppAction::ShowCredits(meta));
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sync_mac_menu(&mut self) {
+        let active_id = self.active_instance_id();
+        let active = active_id.and_then(|id| self.instances.get(&id));
+        let entry = active.and_then(|s| s.current_entry.as_ref());
+
+        let snapshot = MenuStateSnapshot {
+            has_active: active.is_some(),
+            has_entry: entry.is_some(),
+            has_selected_line: entry
+                .zip(active.and_then(|s| s.selected_line))
+                .is_some_and(|(e, idx)| idx < e.lines.len()),
+            has_find_query: active.is_some_and(|s| !s.find.query.is_empty()),
+            can_back: active.is_some_and(|s| s.history.can_go_back()),
+            can_forward: active.is_some_and(|s| s.history.can_go_forward()),
+            can_parent: entry.is_some_and(|e| e.parent.exists()),
+            can_prev: entry.is_some_and(|e| e.previous.is_some()),
+            can_next: entry.is_some_and(|e| e.next.is_some()),
+            has_credits: active.is_some_and(|s| s.handle.is_some()),
+            has_detached: !self.detached_windows.is_empty(),
+            sidebar_visible: self.config.sidebar_visible,
+            search_open: self.search_panel.open,
+            classic_dos: self.config.classic_dos_view,
+            sidebar_side: self.config.sidebar_side,
+            bookmarks: self
+                .bookmarks
+                .items
+                .iter()
+                .map(|b| (b.id, b.name.clone(), b.guide_title.clone()))
+                .collect(),
+        };
+
+        self.mac_menu.sync(snapshot);
+    }
+
+    fn show_toast_overlay(&mut self, ctx: &Context) {
+        let Some(toast) = &self.toast else {
+            return;
+        };
+        if Instant::now() >= toast.expires_at {
+            self.toast = None;
+            return;
+        }
+        let message = toast.message.clone();
+        egui::Area::new(egui::Id::unique("guides_status_toast"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -32.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.label(message);
+                    });
+            });
+    }
+
     fn show_detached_windows(&mut self, ctx: &Context, actions: &mut Vec<AppAction>) {
         // Render every detached native OS window using `show_viewport_immediate`.
         let mut to_close = Vec::new();
@@ -1076,7 +1395,12 @@ impl GuidesApp {
                     }
                 }
 
-                // Window-local Cmd/Ctrl+W closes just this detached window.
+                if win_ctx.input(|i| i.viewport().focused == Some(true)) {
+                    actions.push(AppAction::FocusInstance(instance_id));
+                }
+
+                // Window-local Ctrl+W closes just this detached window (on macOS, Cmd+W comes via NSMenu).
+                #[cfg(not(target_os = "macos"))]
                 if win_ctx.input(|i| i.modifiers.command && i.key_pressed(Key::W)) {
                     to_close.push(instance_id);
                     return;
@@ -1144,6 +1468,8 @@ impl eframe::App for GuidesApp {
         self.poll_search_events();
 
         let mut actions = Vec::new();
+        #[cfg(target_os = "macos")]
+        self.poll_mac_menu(&ctx, &mut actions);
         self.handle_dropped_files(&ctx, &mut actions);
 
         // Global + active-tab keyboard shortcuts for the main window.
@@ -1166,7 +1492,8 @@ impl eframe::App for GuidesApp {
             );
         }
 
-        // 1. Top Menu Bar
+        // 1. Top Menu Bar (in-window on Linux/Windows; macOS uses native NSMenu)
+        #[cfg(not(target_os = "macos"))]
         self.show_top_menu_bar(ui, &mut actions);
 
         // 2. Collapsible Guide Directory / Bookmarks Sidebar
@@ -1226,6 +1553,11 @@ impl eframe::App for GuidesApp {
 
         // 7. Apply queued actions
         self.process_actions(&ctx, actions);
+
+        // 7b. Sync native macOS menu state & render floating toast pill
+        #[cfg(target_os = "macos")]
+        self.sync_mac_menu();
+        self.show_toast_overlay(&ctx);
 
         // 8. Debounced autosave (persists state within 2 seconds of changes)
         if self.dirty && self.last_save.elapsed() >= Duration::from_secs(2) {

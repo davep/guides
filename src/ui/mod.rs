@@ -3,6 +3,8 @@
 pub mod dialogs;
 pub mod dock;
 pub mod guide_view;
+#[cfg(target_os = "macos")]
+pub mod macos_menu;
 pub mod search_panel;
 pub mod shortcuts;
 pub mod sidebar;

@@ -8,6 +8,10 @@ use crate::ui::guide_view::GuideTabState;
 use crate::ui::search_panel::GlobalSearchPanelState;
 
 /// Handle global main-window keyboard shortcuts (file/sidebar/search/zoom).
+///
+/// On macOS, `Cmd+O`, `Cmd+B`, `Cmd+Shift+F`, `Cmd+W`, `Cmd+D`, `Cmd+=`, `Cmd+-`,
+/// and `Cmd+0` are dispatched by the native `NSMenu` accelerators in `macos_menu.rs`,
+/// so we skip them here to prevent double-triggering.
 pub fn handle_global_shortcuts(
     ctx: &Context,
     config: &mut AppConfig,
@@ -18,6 +22,7 @@ pub fn handle_global_shortcuts(
 ) {
     let text_input_focused = ctx.egui_wants_keyboard_input();
 
+    #[cfg(not(target_os = "macos"))]
     ctx.input(|i| {
         let cmd = i.modifiers.command;
         let shift = i.modifiers.shift;
@@ -62,6 +67,9 @@ pub fn handle_global_shortcuts(
         }
     });
 
+    #[cfg(target_os = "macos")]
+    let _ = (search_panel, focused_id);
+
     if let Some(tab) = focused_tab {
         handle_guide_shortcuts(ctx, tab, config, text_input_focused, actions);
     }
@@ -83,7 +91,8 @@ pub fn handle_guide_shortcuts(
         let alt = i.modifiers.alt;
         let shift = i.modifiers.shift;
 
-        // Cmd/Ctrl+F opens and focuses inline entry find bar.
+        // Cmd/Ctrl+F opens and focuses inline entry find bar (handled by NSMenu on macOS).
+        #[cfg(not(target_os = "macos"))]
         if cmd && !shift && i.key_pressed(Key::F) {
             tab.find.open = true;
             tab.find.request_focus = true;
@@ -91,9 +100,10 @@ pub fn handle_guide_shortcuts(
             return;
         }
 
-        // F3 / Cmd+G cycles in-entry matches.
-        if (i.key_pressed(Key::F3) || (cmd && i.key_pressed(Key::G))) && !tab.find.query.is_empty()
-        {
+        // F3 (all platforms) and Ctrl+G (non-macOS; Cmd+G is on NSMenu on macOS) cycle matches.
+        let find_cycle =
+            i.key_pressed(Key::F3) || (!cfg!(target_os = "macos") && cmd && i.key_pressed(Key::G));
+        if find_cycle && !tab.find.query.is_empty() {
             tab.find.open = true;
             if shift {
                 tab.find_prev(config.short_entry_prefer_bol);
@@ -103,20 +113,24 @@ pub fn handle_guide_shortcuts(
             return;
         }
 
-        // History navigation: Alt+Left/Right or Cmd+[ / Cmd+]
-        if (alt && i.key_pressed(Key::ArrowLeft)) || (cmd && i.key_pressed(Key::OpenBracket)) {
+        // History navigation: Alt+Left/Right (all platforms), Cmd+[/] & Alt+Up (non-macOS; on NSMenu on macOS).
+        let go_back = (alt && i.key_pressed(Key::ArrowLeft))
+            || (!cfg!(target_os = "macos") && cmd && i.key_pressed(Key::OpenBracket));
+        if go_back {
             if tab.go_back() {
                 dirty = true;
             }
             return;
         }
-        if (alt && i.key_pressed(Key::ArrowRight)) || (cmd && i.key_pressed(Key::CloseBracket)) {
+        let go_forward = (alt && i.key_pressed(Key::ArrowRight))
+            || (!cfg!(target_os = "macos") && cmd && i.key_pressed(Key::CloseBracket));
+        if go_forward {
             if tab.go_forward() {
                 dirty = true;
             }
             return;
         }
-        if alt && i.key_pressed(Key::ArrowUp) {
+        if !cfg!(target_os = "macos") && alt && i.key_pressed(Key::ArrowUp) {
             if tab.go_parent() {
                 dirty = true;
             }
