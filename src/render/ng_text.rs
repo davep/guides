@@ -141,21 +141,32 @@ impl GuideRenderStyle<'_> {
 
     /// Compute `(foreground, background, underline, use_bold_font)` for a given `TextStyle`.
     ///
-    /// Note: The full-width highlight bar for `row_selected` is painted once by `guide_view`
-    /// as a uniform rectangle across the entire row. Leaving span backgrounds `TRANSPARENT`
-    /// when they match the row background avoids `TextFormat::background`'s padded text-run
-    /// rect making the highlight look thicker under characters than past the end of the line.
+    /// When `row_selected` is true, the row highlight always wins over in-guide colour
+    /// attributes (`^aXX`) and reverse-video (`^r`): every span uses the highlight
+    /// foreground over `Color32::TRANSPARENT` so the uniform full-width highlight bar
+    /// painted by `guide_view` is never obscured or broken up by span backgrounds.
     pub fn resolve_style(
         &self,
         style: TextStyle,
         row_selected: bool,
     ) -> (Color32, Color32, bool, bool) {
+        if row_selected {
+            let fg = if self.classic_dos {
+                self.palette.color(self.classic_roles.selected_fg)
+            } else {
+                self.default_fg()
+            };
+            let underline = matches!(style, TextStyle::Underline);
+            let bold = matches!(style, TextStyle::Bold);
+            return (fg, Color32::TRANSPARENT, underline, bold);
+        }
+
         let base_bg = Color32::TRANSPARENT;
 
         let (fg, mut bg, underline, bold) = if self.classic_dos {
             let r = self.classic_roles;
             let role_bg = |bg_slot: u8| {
-                if row_selected || bg_slot == r.normal_bg {
+                if bg_slot == r.normal_bg {
                     Color32::TRANSPARENT
                 } else {
                     self.palette.color(bg_slot)
@@ -163,14 +174,7 @@ impl GuideRenderStyle<'_> {
             };
 
             match style {
-                TextStyle::Normal => {
-                    let fg = if row_selected {
-                        self.palette.color(r.selected_fg)
-                    } else {
-                        self.palette.color(r.normal_fg)
-                    };
-                    (fg, base_bg, false, false)
-                }
+                TextStyle::Normal => (self.palette.color(r.normal_fg), base_bg, false, false),
                 TextStyle::Bold => (
                     self.palette.color(r.bold_fg),
                     role_bg(r.bold_bg),
@@ -207,13 +211,8 @@ impl GuideRenderStyle<'_> {
             }
         };
 
-        // Avoid redundant span background fill when it matches the underlying row/canvas fill.
-        let underlying_bg = if row_selected {
-            self.selected_row_background()
-        } else {
-            self.canvas_background()
-        };
-        if bg == underlying_bg {
+        // Avoid redundant span background fill when it matches the underlying canvas fill.
+        if bg == self.canvas_background() {
             bg = Color32::TRANSPARENT;
         }
 
@@ -257,6 +256,7 @@ pub fn build_line_layout_job(
             font_id: font_id.clone(),
             color: fg,
             background: bg,
+            expand_bg: 0.0,
             underline: if underline {
                 Stroke::new(1.0, fg)
             } else {
@@ -415,5 +415,45 @@ mod tests {
         assert_eq!(job.sections[1].format.background, search_hl.active_bg());
         assert_eq!(job.sections[2].format.background, search_hl.active_bg());
         assert_eq!(job.sections[3].format.background, search_hl.active_bg());
+        assert!(job.sections.iter().all(|s| s.format.expand_bg == 0.0));
+    }
+
+    #[test]
+    fn selected_row_highlight_overrides_in_guide_colour_attributes() {
+        let palette = DosPalette::default();
+        let roles = ClassicColourRoles::default();
+        let modern = ModernEntryColours::default_dark();
+        let search_hl = SearchHighlightColours::default();
+
+        for classic_dos in [true, false] {
+            let style = GuideRenderStyle {
+                palette: &palette,
+                classic_roles: &roles,
+                modern_colours: &modern,
+                search_highlights: &search_hl,
+                classic_dos,
+                font_size: 14.0,
+            };
+            let expected_fg = if classic_dos {
+                palette.color(roles.selected_fg)
+            } else {
+                modern.normal_fg()
+            };
+
+            for text_style in [
+                TextStyle::Normal,
+                TextStyle::Bold,
+                TextStyle::Underline,
+                TextStyle::Reverse,
+                TextStyle::DosColour(ColourAttribute::from(0x2E)),
+                TextStyle::DosColour(ColourAttribute::from(0x14)),
+            ] {
+                let (fg, bg, underline, bold) = style.resolve_style(text_style, true);
+                assert_eq!(fg, expected_fg);
+                assert_eq!(bg, Color32::TRANSPARENT);
+                assert_eq!(underline, matches!(text_style, TextStyle::Underline));
+                assert_eq!(bold, matches!(text_style, TextStyle::Bold));
+            }
+        }
     }
 }

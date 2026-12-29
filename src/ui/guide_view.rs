@@ -1054,6 +1054,7 @@ pub fn show_guide_view(
                     .cloned();
 
                 let min_row_width = ui.available_width();
+                let mut selected_row_paint: Option<(Rect, std::sync::Arc<egui::Galley>)> = None;
 
                 for (line_idx, line) in entry.lines.iter().enumerate() {
                     let is_selected = tab.selected_line == Some(line_idx);
@@ -1094,8 +1095,6 @@ pub fn show_guide_view(
                     let (rect, response) = ui.allocate_exact_size(row_size, Sense::click());
 
                     if is_selected {
-                        ui.painter()
-                            .rect_filled(rect, 0.0, render_style.selected_row_background());
                         match tab.scroll_target {
                             ScrollTarget::None => {}
                             ScrollTarget::Nearest => {
@@ -1107,17 +1106,22 @@ pub fn show_guide_view(
                                 tab.scroll_target = ScrollTarget::None;
                             }
                         }
-                    } else if response.hovered() && line.link_offset.is_some() {
+                        selected_row_paint = Some((rect, galley));
+                    } else {
+                        if response.hovered() && line.link_offset.is_some() {
+                            ui.painter().rect_filled(
+                                rect,
+                                0.0,
+                                render_style.hovered_row_background(),
+                            );
+                        }
                         ui.painter()
-                            .rect_filled(rect, 0.0, render_style.hovered_row_background());
+                            .galley(rect.min, galley, render_style.default_fg());
                     }
 
                     if response.hovered() && line.link_offset.is_some() {
                         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                     }
-
-                    ui.painter()
-                        .galley(rect.min, galley, render_style.default_fg());
 
                     if response.clicked() {
                         tab.selected_line = Some(line_idx);
@@ -1225,6 +1229,15 @@ pub fn show_guide_view(
                             }
                         }
                     });
+                }
+
+                // Paint the selected row on top so no neighboring row's attribute
+                // background or pixel-rounding can ever notch its highlight bar.
+                if let Some((rect, galley)) = selected_row_paint {
+                    ui.painter()
+                        .rect_filled(rect, 0.0, render_style.selected_row_background());
+                    ui.painter()
+                        .galley(rect.min, galley, render_style.default_fg());
                 }
             });
 
