@@ -144,6 +144,12 @@ pub fn apply_guide_font(ctx: &egui::Context, catalog: &FontCatalog, selected_fam
         }
     }
 
+    // Also append bundled DejaVu Sans Mono as a fallback for Proportional UI text
+    // so CP437 / Unicode symbols in guide titles, bookmarks, and buttons never show missing boxes.
+    if let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) {
+        prop.push("bundled_dejavu_mono".to_owned());
+    }
+
     fonts
         .families
         .insert(FontFamily::Name(GUIDE_FONT_FAMILY.into()), regular_chain);

@@ -478,7 +478,7 @@ pub fn show_guide_view(
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(can_back, egui::Button::new("◀"))
+                    .add_enabled(can_back, egui::Button::new("←"))
                     .on_hover_text("Back (Alt+Left / Cmd+[)")
                     .clicked()
                     && tab.go_back()
@@ -486,7 +486,7 @@ pub fn show_guide_view(
                     actions.push(AppAction::MarkDirty);
                 }
                 if ui
-                    .add_enabled(can_forward, egui::Button::new("▶"))
+                    .add_enabled(can_forward, egui::Button::new("→"))
                     .on_hover_text("Forward (Alt+Right / Cmd+])")
                     .clicked()
                     && tab.go_forward()
@@ -494,7 +494,7 @@ pub fn show_guide_view(
                     actions.push(AppAction::MarkDirty);
                 }
                 if ui
-                    .add_enabled(can_parent, egui::Button::new("⬆ Parent"))
+                    .add_enabled(can_parent, egui::Button::new("↑ Parent"))
                     .on_hover_text("Up to Parent Entry (Esc / Backspace)")
                     .clicked()
                     && tab.go_parent()
@@ -503,7 +503,7 @@ pub fn show_guide_view(
                 }
                 ui.separator();
                 if ui
-                    .add_enabled(can_prev, egui::Button::new("⏮ Prev"))
+                    .add_enabled(can_prev, egui::Button::new("« Prev"))
                     .on_hover_text("Previous Entry ([)")
                     .clicked()
                     && tab.go_previous()
@@ -511,7 +511,7 @@ pub fn show_guide_view(
                     actions.push(AppAction::MarkDirty);
                 }
                 if ui
-                    .add_enabled(can_next, egui::Button::new("Next ⏭"))
+                    .add_enabled(can_next, egui::Button::new("Next »"))
                     .on_hover_text("Next Entry (])")
                     .clicked()
                     && tab.go_next()
@@ -566,7 +566,7 @@ pub fn show_guide_view(
                     }
 
                     if ui
-                        .add_enabled(tab.current_entry.is_some(), egui::Button::new("★"))
+                        .add_enabled(tab.current_entry.is_some(), egui::Button::new("Bookmark"))
                         .on_hover_text("Bookmark current entry (Cmd/Ctrl+D)")
                         .clicked()
                     {
@@ -906,10 +906,10 @@ fn show_inline_find_bar(
                     }
                 }
 
-                if ui.button("▲").on_hover_text("Previous match").clicked() {
+                if ui.button("↑").on_hover_text("Previous match").clicked() {
                     do_prev = true;
                 }
-                if ui.button("▼").on_hover_text("Next match").clicked() {
+                if ui.button("↓").on_hover_text("Next match").clicked() {
                     do_next = true;
                 }
 
@@ -934,7 +934,7 @@ fn show_inline_find_bar(
 
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .button("✕")
+                        .button("×")
                         .on_hover_text("Close find bar (Esc)")
                         .clicked()
                     {

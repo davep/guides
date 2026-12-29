@@ -99,11 +99,11 @@ pub fn show_search_panel(
                     };
 
                 if is_running {
-                    if ui.button("⏹ Stop").clicked() {
+                    if ui.button("Stop").clicked() {
                         actions.push(AppAction::StopGlobalSearch);
                     }
                 } else if ui
-                    .add_enabled(can_search, egui::Button::new("🔍 Search"))
+                    .add_enabled(can_search, egui::Button::new("Search"))
                     .clicked()
                 {
                     actions.push(AppAction::StartGlobalSearch);
@@ -162,7 +162,7 @@ pub fn show_search_panel(
                 }
 
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("✕").on_hover_text("Hide search panel").clicked() {
+                    if ui.button("×").on_hover_text("Hide search panel").clicked() {
                         panel_state.open = false;
                         actions.push(AppAction::MarkDirty);
                     }

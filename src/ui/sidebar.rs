@@ -115,7 +115,8 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             if ui
-                .add_enabled(!directory.filter.is_empty(), egui::Button::new("✕"))
+                .add_enabled(!directory.filter.is_empty(), egui::Button::new("×"))
+                .on_hover_text("Clear filter")
                 .clicked()
             {
                 directory.filter.clear();
@@ -265,7 +266,8 @@ fn show_bookmarks_tab(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             if ui
-                .add_enabled(!bookmarks.filter.is_empty(), egui::Button::new("✕"))
+                .add_enabled(!bookmarks.filter.is_empty(), egui::Button::new("×"))
+                .on_hover_text("Clear filter")
                 .clicked()
             {
                 bookmarks.filter.clear();
