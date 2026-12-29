@@ -79,6 +79,12 @@ pub enum AppAction {
     StartGlobalSearch,
     StopGlobalSearch,
     ClearGlobalSearch,
+    /// Cycle to the next or previous tab in the focused dock pane.
+    CycleTab {
+        forward: bool,
+    },
+    /// Toggle the About & Keyboard Shortcuts dialog.
+    ToggleAbout,
     /// Mark persistent state dirty so it will be autosaved.
     MarkDirty,
     /// Re-apply font / visual theme settings immediately.

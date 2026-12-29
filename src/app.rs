@@ -298,6 +298,32 @@ impl GuidesApp {
         }
     }
 
+    /// Cycle the active tab forward or backward within the focused dock leaf.
+    fn cycle_focused_pane_tab(&mut self, forward: bool) {
+        let leaf_path = self
+            .dock_state
+            .focused_leaf()
+            .or_else(|| self.dock_state.iter_leaves().next().map(|(path, _)| path));
+        let Some(path) = leaf_path else {
+            return;
+        };
+        if let Ok(leaf) = self.dock_state.leaf_mut(path) {
+            let count = leaf.tabs.len();
+            if count <= 1 {
+                return;
+            }
+            let current = leaf.active.0.min(count - 1);
+            let next = if forward {
+                (current + 1) % count
+            } else {
+                (current + count - 1) % count
+            };
+            leaf.active = egui_dock::TabIndex(next);
+            self.last_focused_instance = Some(leaf.tabs[next]);
+            self.dirty = true;
+        }
+    }
+
     /// Close a guide tab or detached OS window and free its `GuideHandle`.
     fn close_instance(&mut self, id: GuideInstanceId) {
         if let Some(tab_path) = self.dock_state.find_tab_from(|&t| t == id) {
@@ -674,6 +700,12 @@ impl GuidesApp {
                     self.search_panel.status.clear();
                     self.search_panel.error = None;
                     self.dirty = true;
+                }
+                AppAction::CycleTab { forward } => {
+                    self.cycle_focused_pane_tab(forward);
+                }
+                AppAction::ToggleAbout => {
+                    self.dialogs.about_open = !self.dialogs.about_open;
                 }
                 AppAction::MarkDirty => {
                     self.dirty = true;
@@ -1441,7 +1473,14 @@ impl GuidesApp {
                     .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))
                     .show(ui, |ui| {
                         if let Some(state) = instances.get_mut(&instance_id) {
-                            handle_guide_shortcuts(&win_ctx, state, config, text_focused, actions);
+                            handle_guide_shortcuts(
+                                &win_ctx,
+                                state,
+                                config,
+                                text_focused,
+                                false,
+                                actions,
+                            );
                             show_guide_view(ui, state, config, true, actions);
                         }
                     });
@@ -1501,7 +1540,16 @@ impl eframe::App for GuidesApp {
         self.poll_mac_menu(&ctx, &mut actions);
         self.handle_dropped_files(&ctx, &mut actions);
 
+        // Allow Esc to dismiss the topmost open modal dialog cleanly.
+        if self.dialogs.any_open()
+            && !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.dialogs.close_topmost();
+        }
+
         // Global + active-tab keyboard shortcuts for the main window.
+        let modal_open = self.dialogs.any_open();
         let focused_id = self.active_instance_id();
         let is_focused_docked =
             focused_id.is_some_and(|id| !self.detached_windows.iter().any(|w| w.instance_id == id));
@@ -1517,6 +1565,7 @@ impl eframe::App for GuidesApp {
                 &mut self.search_panel,
                 focused_tab,
                 if is_focused_docked { focused_id } else { None },
+                modal_open,
                 &mut actions,
             );
         }

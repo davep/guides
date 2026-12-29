@@ -4,8 +4,10 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Color32, CursorIcon, Frame, Key, Layout, Margin, MenuBar, RichText, ScrollArea, Sense, Ui, Vec2,
+    Color32, CursorIcon, Frame, Key, Layout, Margin, MenuBar, Order, Pos2, Rect, RichText,
+    ScrollArea, Sense, Ui, Vec2,
 };
 
 use crate::guide_engine::{EntryKind, GuideHandle, LoadedEntry, NavHistory, NavPoint};
@@ -59,6 +61,13 @@ pub enum ScrollTarget {
     Center,
 }
 
+/// Keyboard/mouse navigation state for the active guide's `.ng` menu bar popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuNavState {
+    pub menu_index: usize,
+    pub item_index: usize,
+}
+
 /// Complete runtime state for one open Norton Guide tab or detached OS window.
 pub struct GuideTabState {
     pub id: GuideInstanceId,
@@ -75,6 +84,12 @@ pub struct GuideTabState {
     row_height: f32,
     pub history: NavHistory,
     pub find: InEntryFindState,
+    /// Keyboard-navigable `.ng` guide menu popup state.
+    pub menu_nav: Option<MenuNavState>,
+    /// Keyboard-navigable See Also popup state (highlighted item index).
+    pub see_also_nav: Option<usize>,
+    /// Ensures newly opened popups scroll the highlighted item into view.
+    pub popup_scroll_to_selected: bool,
     /// Keeps track of the last rendered entry offset so find highlights stay synced.
     last_matched_offset: Option<u64>,
 }
@@ -105,6 +120,9 @@ impl GuideTabState {
             row_height: 18.0,
             history: NavHistory::new(),
             find: InEntryFindState::default(),
+            menu_nav: None,
+            see_also_nav: None,
+            popup_scroll_to_selected: false,
             last_matched_offset: None,
         };
         state.reload(offset, line);
@@ -127,6 +145,9 @@ impl GuideTabState {
             row_height: 18.0,
             history: snap.history,
             find: InEntryFindState::from_snapshot(snap.find),
+            menu_nav: None,
+            see_also_nav: None,
+            popup_scroll_to_selected: false,
             last_matched_offset: None,
         };
         state.reload(snap.current_offset, snap.selected_line);
@@ -250,6 +271,7 @@ impl GuideTabState {
                 };
                 self.last_matched_offset = None;
                 self.load_error = None;
+                self.close_popups();
                 true
             }
             Err(err) => {
@@ -458,9 +480,173 @@ impl GuideTabState {
         self.move_selection(-self.page_step());
     }
 
-    /// Move down by one viewport page (`PageDown`).
+    /// Move down by one viewport page (`PageDown` / `Space` / `f`).
     pub fn page_down(&mut self) {
         self.move_selection(self.page_step());
+    }
+
+    /// Move up by half a viewport page (`u` / `Ctrl+U`).
+    pub fn half_page_up(&mut self) {
+        let half = (self.visible_rows / 2).max(1) as isize;
+        self.move_selection(-half);
+    }
+
+    /// Move down by half a viewport page (`d` / `Ctrl+D`).
+    pub fn half_page_down(&mut self) {
+        let half = (self.visible_rows / 2).max(1) as isize;
+        self.move_selection(half);
+    }
+
+    /// Scroll horizontally by `delta_x` points (`h` / `l` / `Left` / `Right`).
+    pub fn scroll_horizontal(&mut self, delta_x: f32) {
+        let next_x = (self.scroll_offset.x + delta_x).max(0.0);
+        self.scroll_offset.x = next_x;
+        self.pending_scroll_restore = Some(Vec2::new(next_x, self.scroll_offset.y));
+    }
+
+    /// Scroll horizontally back to column 0 (`0`).
+    pub fn scroll_to_left_edge(&mut self) {
+        self.scroll_offset.x = 0.0;
+        self.pending_scroll_restore = Some(Vec2::new(0.0, self.scroll_offset.y));
+    }
+
+    /// True if either the keyboard Guide Menu or See Also popup is currently open.
+    pub fn has_open_popup(&self) -> bool {
+        self.menu_nav.is_some() || self.see_also_nav.is_some()
+    }
+
+    /// Dismiss any open Guide Menu or See Also popup.
+    pub fn close_popups(&mut self) {
+        self.menu_nav = None;
+        self.see_also_nav = None;
+    }
+
+    /// Open (or toggle closed) the keyboard-navigable Guide Menu popup.
+    pub fn open_guide_menu(&mut self) {
+        if self.menu_nav.is_some() {
+            self.menu_nav = None;
+            return;
+        }
+        let has_menus = self
+            .handle
+            .as_ref()
+            .is_some_and(|h| !h.metadata().menus.is_empty());
+        if has_menus {
+            self.see_also_nav = None;
+            self.menu_nav = Some(MenuNavState {
+                menu_index: 0,
+                item_index: 0,
+            });
+            self.popup_scroll_to_selected = true;
+        }
+    }
+
+    /// Switch the open Guide Menu popup left/right by `delta` menus (wrapping).
+    pub fn shift_guide_menu(&mut self, delta: isize) {
+        let Some(handle) = &self.handle else {
+            return;
+        };
+        let count = handle.metadata().menus.len();
+        if count == 0 {
+            return;
+        }
+        if let Some(nav) = &mut self.menu_nav {
+            let next = (nav.menu_index as isize + delta).rem_euclid(count as isize) as usize;
+            nav.menu_index = next;
+            nav.item_index = 0;
+            self.popup_scroll_to_selected = true;
+        }
+    }
+
+    /// Move the highlighted item inside the open Guide Menu popup (wrapping).
+    pub fn move_guide_menu_item(&mut self, delta: isize) {
+        let Some(nav) = &mut self.menu_nav else {
+            return;
+        };
+        let count = self
+            .handle
+            .as_ref()
+            .and_then(|h| h.metadata().menus.get(nav.menu_index))
+            .map(|m| m.items.len())
+            .unwrap_or(0);
+        if count == 0 {
+            return;
+        }
+        nav.item_index = (nav.item_index as isize + delta).rem_euclid(count as isize) as usize;
+        self.popup_scroll_to_selected = true;
+    }
+
+    /// Activate item `item_index` (or the currently highlighted item) in the open Guide Menu.
+    pub fn activate_guide_menu_item(&mut self, item_override: Option<usize>) -> bool {
+        let Some(nav) = self.menu_nav else {
+            return false;
+        };
+        let idx = item_override.unwrap_or(nav.item_index);
+        let offset = self
+            .handle
+            .as_ref()
+            .and_then(|h| h.metadata().menus.get(nav.menu_index))
+            .and_then(|m| m.items.get(idx))
+            .map(|item| item.offset as u64);
+        if let Some(target) = offset {
+            self.menu_nav = None;
+            self.navigate_to(target, None, true)
+        } else {
+            false
+        }
+    }
+
+    /// Open (or toggle closed) the keyboard-navigable See Also popup.
+    pub fn open_see_also(&mut self) {
+        if self.see_also_nav.is_some() {
+            self.see_also_nav = None;
+            return;
+        }
+        let has_items = self
+            .current_entry
+            .as_ref()
+            .is_some_and(|e| !e.see_also.is_empty());
+        if has_items {
+            self.menu_nav = None;
+            self.see_also_nav = Some(0);
+            self.popup_scroll_to_selected = true;
+        }
+    }
+
+    /// Move the highlighted item inside the open See Also popup (wrapping).
+    pub fn move_see_also_item(&mut self, delta: isize) {
+        let Some(idx) = &mut self.see_also_nav else {
+            return;
+        };
+        let count = self
+            .current_entry
+            .as_ref()
+            .map(|e| e.see_also.len())
+            .unwrap_or(0);
+        if count == 0 {
+            return;
+        }
+        *idx = (*idx as isize + delta).rem_euclid(count as isize) as usize;
+        self.popup_scroll_to_selected = true;
+    }
+
+    /// Activate item `item_index` (or the currently highlighted item) in the open See Also popup.
+    pub fn activate_see_also_item(&mut self, item_override: Option<usize>) -> bool {
+        let Some(current) = self.see_also_nav else {
+            return false;
+        };
+        let idx = item_override.unwrap_or(current);
+        let offset = self
+            .current_entry
+            .as_ref()
+            .and_then(|e| e.see_also.get(idx))
+            .map(|item| item.offset as u64);
+        if let Some(target) = offset {
+            self.see_also_nav = None;
+            self.navigate_to(target, None, true)
+        } else {
+            false
+        }
     }
 
     /// Activate the currently selected line if it is a Short-entry link.
@@ -500,32 +686,54 @@ pub fn show_guide_view(
         actions.push(AppAction::FocusInstance(tab.id));
     }
 
-    // 1. Guide-specific Norton Guide menu bar (from the `.ng` file's menus)
-    let mut menu_jump: Option<u64> = None;
-    if let Some(handle) = &tab.handle
-        && !handle.metadata().menus.is_empty()
-    {
+    // 1. Guide-specific Norton Guide menu bar (from the `.ng` file's menus; keyboard-accessible via `m` / `F10`)
+    let mut active_menu_anchor: Option<Rect> = None;
+    let mut menu_bar_clicked = false;
+    let guide_menus = tab
+        .handle
+        .as_ref()
+        .map(|h| h.metadata().menus.clone())
+        .unwrap_or_default();
+
+    if !guide_menus.is_empty() {
         Frame::new()
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
                 MenuBar::new().ui(ui, |ui| {
-                    for menu in &handle.metadata().menus {
-                        ui.menu_button(&menu.title, |ui| {
-                            for item in &menu.items {
-                                if ui.button(&item.prompt).clicked() {
-                                    menu_jump = Some(item.offset as u64);
-                                    ui.close();
-                                }
+                    for (idx, menu) in guide_menus.iter().enumerate() {
+                        let is_open = tab.menu_nav.is_some_and(|nav| nav.menu_index == idx);
+                        let resp = ui
+                            .selectable_label(is_open, &menu.title)
+                            .on_hover_text("Guide menu (press m or F10 for keyboard navigation)");
+                        if is_open {
+                            active_menu_anchor = Some(resp.rect);
+                        }
+                        if resp.clicked() {
+                            menu_bar_clicked = true;
+                            if is_open {
+                                tab.menu_nav = None;
+                            } else {
+                                tab.see_also_nav = None;
+                                tab.menu_nav = Some(MenuNavState {
+                                    menu_index: idx,
+                                    item_index: 0,
+                                });
+                                tab.popup_scroll_to_selected = true;
+                                active_menu_anchor = Some(resp.rect);
                             }
-                        });
+                        } else if resp.hovered() && tab.menu_nav.is_some() && !is_open {
+                            // Hovering across top-level guide menus switches smoothly while open.
+                            tab.menu_nav = Some(MenuNavState {
+                                menu_index: idx,
+                                item_index: 0,
+                            });
+                            tab.popup_scroll_to_selected = true;
+                            active_menu_anchor = Some(resp.rect);
+                        }
                     }
                 });
             });
         ui.separator();
-    }
-    if let Some(offset) = menu_jump {
-        tab.navigate_to(offset, None, true);
-        actions.push(AppAction::MarkDirty);
     }
 
     // 2. Navigation & Action Toolbar
@@ -547,14 +755,15 @@ pub fn show_guide_view(
         .map(|e| e.see_also.clone())
         .unwrap_or_default();
 
-    let mut see_also_jump: Option<u64> = None;
+    let mut see_also_anchor: Option<Rect> = None;
+    let mut see_also_button_clicked = false;
     Frame::new()
         .inner_margin(Margin::symmetric(6, 3))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(can_back, egui::Button::new("←"))
-                    .on_hover_text("Back (Alt+Left / Cmd+[)")
+                    .on_hover_text("Back (H / Alt+Left / Cmd+[)")
                     .clicked()
                     && tab.go_back()
                 {
@@ -562,7 +771,7 @@ pub fn show_guide_view(
                 }
                 if ui
                     .add_enabled(can_forward, egui::Button::new("→"))
-                    .on_hover_text("Forward (Alt+Right / Cmd+])")
+                    .on_hover_text("Forward (L / Alt+Right / Cmd+])")
                     .clicked()
                     && tab.go_forward()
                 {
@@ -570,7 +779,7 @@ pub fn show_guide_view(
                 }
                 if ui
                     .add_enabled(can_parent, egui::Button::new("↑ Parent"))
-                    .on_hover_text("Up to Parent Entry (Esc / Backspace)")
+                    .on_hover_text("Up to Parent Entry (Esc / Backspace / q)")
                     .clicked()
                     && tab.go_parent()
                 {
@@ -579,7 +788,7 @@ pub fn show_guide_view(
                 ui.separator();
                 if ui
                     .add_enabled(can_prev, egui::Button::new("« Prev"))
-                    .on_hover_text("Previous Entry ([)")
+                    .on_hover_text("Previous Entry ([ / p / Ctrl+Left)")
                     .clicked()
                     && tab.go_previous()
                 {
@@ -587,7 +796,7 @@ pub fn show_guide_view(
                 }
                 if ui
                     .add_enabled(can_next, egui::Button::new("Next »"))
-                    .on_hover_text("Next Entry (])")
+                    .on_hover_text("Next Entry (] / Ctrl+Right)")
                     .clicked()
                     && tab.go_next()
                 {
@@ -595,7 +804,7 @@ pub fn show_guide_view(
                 }
                 if ui
                     .add_enabled(has_handle, egui::Button::new("Home"))
-                    .on_hover_text("First Entry in Guide")
+                    .on_hover_text("First Entry in Guide (Cmd/Ctrl+Home)")
                     .clicked()
                     && tab.go_home()
                 {
@@ -604,14 +813,15 @@ pub fn show_guide_view(
 
                 if !see_also_items.is_empty() {
                     ui.separator();
-                    ui.menu_button(format!("See Also ({})", see_also_items.len()), |ui| {
-                        for item in &see_also_items {
-                            if ui.button(&item.prompt).clicked() {
-                                see_also_jump = Some(item.offset as u64);
-                                ui.close();
-                            }
-                        }
-                    });
+                    let is_open = tab.see_also_nav.is_some();
+                    let resp = ui
+                        .selectable_label(is_open, format!("See Also ({})", see_also_items.len()))
+                        .on_hover_text("Related entries (press a)");
+                    see_also_anchor = Some(resp.rect);
+                    if resp.clicked() {
+                        see_also_button_clicked = true;
+                        tab.open_see_also();
+                    }
                 }
 
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
@@ -662,9 +872,71 @@ pub fn show_guide_view(
                 });
             });
         });
-    if let Some(offset) = see_also_jump {
-        tab.navigate_to(offset, None, true);
-        actions.push(AppAction::MarkDirty);
+    // Render keyboard-accessible Guide Menu popup or See Also popup (if open).
+    if let Some(nav) = tab.menu_nav
+        && let Some(menu) = guide_menus.get(nav.menu_index)
+    {
+        let anchor_pos = active_menu_anchor
+            .map(|r| Pos2::new(r.left(), r.bottom() + 2.0))
+            .unwrap_or_else(|| ui.min_rect().left_top() + Vec2::new(12.0, 28.0));
+        let labels: Vec<String> = menu.items.iter().map(|it| it.prompt.clone()).collect();
+        let outcome = show_keyboard_popup(
+            ui.ctx(),
+            ("guide_menu_popup", tab.id),
+            anchor_pos,
+            &menu.title,
+            &labels,
+            nav.item_index,
+            &mut tab.popup_scroll_to_selected,
+            menu_bar_clicked,
+        );
+        match outcome {
+            PopupOutcome::None => {}
+            PopupOutcome::Hovered(idx) => {
+                if let Some(m) = &mut tab.menu_nav {
+                    m.item_index = idx;
+                }
+            }
+            PopupOutcome::Selected(idx) => {
+                if tab.activate_guide_menu_item(Some(idx)) {
+                    actions.push(AppAction::MarkDirty);
+                }
+            }
+            PopupOutcome::Dismissed => {
+                tab.menu_nav = None;
+            }
+        }
+    } else if let Some(selected_idx) = tab.see_also_nav
+        && !see_also_items.is_empty()
+    {
+        let anchor_pos = see_also_anchor
+            .map(|r| Pos2::new(r.left(), r.bottom() + 2.0))
+            .unwrap_or_else(|| ui.min_rect().left_top() + Vec2::new(12.0, 56.0));
+        let labels: Vec<String> = see_also_items.iter().map(|it| it.prompt.clone()).collect();
+        let outcome = show_keyboard_popup(
+            ui.ctx(),
+            ("see_also_popup", tab.id),
+            anchor_pos,
+            "See Also",
+            &labels,
+            selected_idx,
+            &mut tab.popup_scroll_to_selected,
+            see_also_button_clicked,
+        );
+        match outcome {
+            PopupOutcome::None => {}
+            PopupOutcome::Hovered(idx) => {
+                tab.see_also_nav = Some(idx);
+            }
+            PopupOutcome::Selected(idx) => {
+                if tab.activate_see_also_item(Some(idx)) {
+                    actions.push(AppAction::MarkDirty);
+                }
+            }
+            PopupOutcome::Dismissed => {
+                tab.see_also_nav = None;
+            }
+        }
     }
 
     // 3. Inline In-Entry Find Bar
@@ -975,6 +1247,14 @@ fn show_inline_find_bar(
                 );
                 if tab.find.request_focus {
                     resp.request_focus();
+                    let char_len = tab.find.query.chars().count();
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), resp.id) {
+                        state.cursor.set_char_range(Some(CCursorRange::two(
+                            CCursor::new(0),
+                            CCursor::new(char_len),
+                        )));
+                        state.store(ui.ctx(), resp.id);
+                    }
                     tab.find.request_focus = false;
                 }
                 if resp.changed() {
@@ -985,10 +1265,13 @@ fn show_inline_find_bar(
                         if ui.input(|i| i.modifiers.shift) {
                             do_prev = true;
                         } else {
-                            do_next = true;
+                            // `vim`/`less`-style: Enter returns focus to the entry viewer
+                            // while keeping the Find bar open so `n`/`N`/`j`/`k` work immediately.
+                            resp.surrender_focus();
                         }
                     }
                     if ui.input(|i| i.key_pressed(Key::Escape)) {
+                        resp.surrender_focus();
                         close_bar = true;
                     }
                 }
@@ -1047,6 +1330,89 @@ fn show_inline_find_bar(
     }
 }
 
+enum PopupOutcome {
+    None,
+    Hovered(usize),
+    Selected(usize),
+    Dismissed,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_keyboard_popup(
+    ctx: &egui::Context,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    anchor: Pos2,
+    header: &str,
+    items: &[String],
+    selected_idx: usize,
+    scroll_to_selected: &mut bool,
+    opened_by_click_this_frame: bool,
+) -> PopupOutcome {
+    let mut outcome = PopupOutcome::None;
+    let area_resp = egui::Area::new(egui::Id::unique(id_salt))
+        .order(Order::Foreground)
+        .fixed_pos(anchor)
+        .constrain(true)
+        .show(ctx, |ui| {
+            Frame::popup(ui.style())
+                .inner_margin(Margin::same(6))
+                .show(ui, |ui| {
+                    ui.set_min_width(220.0);
+                    ui.set_max_width(420.0);
+                    ui.horizontal(|ui| {
+                        ui.strong(header);
+                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.weak("↑↓/jk • Enter • Esc");
+                        });
+                    });
+                    ui.separator();
+
+                    ScrollArea::vertical()
+                        .max_height(320.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.with_layout(Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                                for (idx, label) in items.iter().enumerate() {
+                                    let is_selected = idx == selected_idx;
+                                    let display = if idx < 9 {
+                                        format!("{}. {label}", idx + 1)
+                                    } else {
+                                        format!("   {label}")
+                                    };
+                                    let resp = ui.add(
+                                        egui::Button::selectable(is_selected, display).truncate(),
+                                    );
+                                    if is_selected && *scroll_to_selected {
+                                        resp.scroll_to_me(None);
+                                        *scroll_to_selected = false;
+                                    }
+                                    if resp.clicked() {
+                                        outcome = PopupOutcome::Selected(idx);
+                                    } else if resp.hovered()
+                                        && !is_selected
+                                        && matches!(outcome, PopupOutcome::None)
+                                    {
+                                        outcome = PopupOutcome::Hovered(idx);
+                                    }
+                                }
+                            });
+                        });
+                });
+        });
+
+    // Clicking outside the popup dismisses it (skip on the exact click that opened it).
+    if matches!(outcome, PopupOutcome::None)
+        && !opened_by_click_this_frame
+        && ctx.input(|i| i.pointer.any_pressed())
+        && let Some(pos) = ctx.input(|i| i.pointer.interact_pos())
+        && !area_resp.response.rect.contains(pos)
+    {
+        outcome = PopupOutcome::Dismissed;
+    }
+
+    outcome
+}
+
 fn sanitize_filename(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -1097,8 +1463,52 @@ mod tests {
             row_height: 18.0,
             history: NavHistory::new(),
             find: InEntryFindState::default(),
+            menu_nav: None,
+            see_also_nav: None,
+            popup_scroll_to_selected: false,
             last_matched_offset: None,
         }
+    }
+
+    #[test]
+    fn half_page_horizontal_scroll_and_see_also_navigation() {
+        let mut tab = sample_tab_with_lines(40, 12);
+        tab.half_page_down();
+        assert_eq!(tab.selected_line, Some(6));
+        tab.half_page_up();
+        assert_eq!(tab.selected_line, Some(0));
+
+        tab.scroll_horizontal(80.0);
+        assert_eq!(tab.scroll_offset.x, 80.0);
+        tab.scroll_horizontal(-200.0);
+        assert_eq!(tab.scroll_offset.x, 0.0);
+        tab.scroll_horizontal(50.0);
+        tab.scroll_to_left_edge();
+        assert_eq!(tab.scroll_offset.x, 0.0);
+
+        // No See Also items yet -> open_see_also does nothing.
+        tab.open_see_also();
+        assert!(tab.see_also_nav.is_none());
+
+        // Populate See Also items and verify wrap-around movement.
+        tab.current_entry.as_mut().unwrap().see_also.extend([
+            crate::guide_engine::SeeAlsoItem {
+                prompt: "First".into(),
+                offset: 100,
+            },
+            crate::guide_engine::SeeAlsoItem {
+                prompt: "Second".into(),
+                offset: 200,
+            },
+        ]);
+        tab.open_see_also();
+        assert_eq!(tab.see_also_nav, Some(0));
+        tab.move_see_also_item(-1);
+        assert_eq!(tab.see_also_nav, Some(1));
+        tab.move_see_also_item(1);
+        assert_eq!(tab.see_also_nav, Some(0));
+        tab.close_popups();
+        assert!(!tab.has_open_popup());
     }
 
     #[test]

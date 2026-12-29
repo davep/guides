@@ -37,6 +37,37 @@ pub struct DialogState {
     pub about_open: bool,
 }
 
+impl DialogState {
+    /// True if any modal/auxiliary dialog is currently open.
+    pub fn any_open(&self) -> bool {
+        self.credits.is_some()
+            || self.preferences_open
+            || self.bookmark.is_some()
+            || self.about_open
+    }
+
+    /// Close the topmost open dialog on `Esc`. Returns `true` if a dialog was closed.
+    pub fn close_topmost(&mut self) -> bool {
+        if self.bookmark.is_some() {
+            self.bookmark = None;
+            return true;
+        }
+        if self.credits.is_some() {
+            self.credits = None;
+            return true;
+        }
+        if self.preferences_open {
+            self.preferences_open = false;
+            return true;
+        }
+        if self.about_open {
+            self.about_open = false;
+            return true;
+        }
+        false
+    }
+}
+
 /// Render all open dialogs on top of the main viewport.
 pub fn show_dialogs(
     ctx: &Context,
@@ -479,8 +510,9 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
         .id(egui::Id::unique("about_dialog"))
         .open(open)
         .collapsible(false)
-        .resizable(false)
-        .default_width(440.0)
+        .resizable(true)
+        .default_width(500.0)
+        .default_height(520.0)
         .show(ctx, |ui| {
             ui.heading("Guides");
             ui.label("Cross-platform GUI Norton Guide (.ng) reader");
@@ -488,38 +520,87 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
                 "Version {} • Built with Rust, egui, and norton-guide",
                 env!("CARGO_PKG_VERSION")
             ));
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             ui.separator();
-            ui.strong("Keyboard Shortcuts");
-            ui.add_space(4.0);
-            Grid::new("about_shortcuts_grid")
-                .num_columns(2)
-                .spacing([20.0, 4.0])
-                .show(ui, |ui| {
-                    let shortcuts = [
-                        ("Cmd/Ctrl + O", "Open Norton Guide file"),
-                        ("Cmd/Ctrl + W", "Close current tab / window"),
-                        ("Cmd/Ctrl + F", "Find in current entry"),
-                        ("F3 / Shift+F3", "Find next / previous match in entry"),
-                        ("Cmd/Ctrl + Shift + F", "Global search (Guide / Directory)"),
-                        ("Cmd/Ctrl + D", "Bookmark current entry"),
-                        ("Cmd/Ctrl + B", "Toggle Directory / Bookmarks sidebar"),
-                        ("Alt+Left / Alt+Right", "Back / Forward history"),
-                        ("Esc / Backspace", "Up to parent entry"),
-                        ("[ / ]", "Previous / Next entry in guide"),
-                        ("Up / Down + Enter", "Select line / open Short entry link"),
-                        (
-                            "Home / End / PgUp / PgDn",
-                            "Jump to top / bottom / page up / page down",
-                        ),
-                        ("Cmd/Ctrl + = / - / 0", "Zoom guide font size"),
-                    ];
-                    for (keys, desc) in shortcuts {
-                        ui.code(keys);
-                        ui.label(desc);
-                        ui.end_row();
-                    }
-                });
+            ScrollArea::vertical().show(ui, |ui| {
+                let sections: [(&str, &[(&str, &str)]); 4] = [
+                    (
+                        "Guide Menus & See Also",
+                        &[
+                            (
+                                "m / F10",
+                                "Open guide menus (h/l switch menu, j/k/1-9/Enter pick)",
+                            ),
+                            ("a", "Open See Also list (j/k/1-9/Enter pick)"),
+                        ],
+                    ),
+                    (
+                        "Entry Viewer (vi / less style)",
+                        &[
+                            ("j / k  or  Up / Down", "Move down / up one line"),
+                            (
+                                "h / l  or  Left / Right",
+                                "Scroll horizontally left / right",
+                            ),
+                            ("0", "Scroll horizontally to column 0"),
+                            ("Space / f / PgDn", "Page down"),
+                            ("b / PgUp", "Page up"),
+                            ("d / Ctrl+D   u / Ctrl+U", "Half-page down / up"),
+                            ("g / Home   G / End", "Top / bottom of entry"),
+                            ("Enter", "Follow link on selected Short-entry line"),
+                        ],
+                    ),
+                    (
+                        "Search & Navigation",
+                        &[
+                            (
+                                "/  or  Cmd/Ctrl+F",
+                                "Find in current entry (Enter returns focus)",
+                            ),
+                            ("n / N  or  F3 / Shift+F3", "Next / previous match in entry"),
+                            ("Cmd/Ctrl + Shift + F", "Global search (Guide / Directory)"),
+                            (
+                                "Esc / Backspace / q",
+                                "Close popup/find bar, or Up to parent",
+                            ),
+                            ("H / L  or  Alt+← / Alt+→", "History Back / Forward"),
+                            (
+                                "[ / p / Ctrl+←   ] / Ctrl+→",
+                                "Previous / Next entry in guide",
+                            ),
+                            ("Cmd/Ctrl + Home", "First entry in guide"),
+                        ],
+                    ),
+                    (
+                        "Application & Utilities",
+                        &[
+                            ("Cmd/Ctrl + O / W", "Open guide / Close tab or window"),
+                            ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab in pane"),
+                            ("Cmd/Ctrl + D", "Bookmark current entry"),
+                            ("Cmd/Ctrl + B", "Toggle Directory / Bookmarks sidebar"),
+                            ("y / Y", "Copy selected line / entire entry text"),
+                            ("i / ?", "Guide credits / Toggle this help dialog"),
+                            ("Cmd/Ctrl + = / - / 0", "Zoom guide font size"),
+                        ],
+                    ),
+                ];
+
+                for (title, rows) in sections {
+                    ui.add_space(6.0);
+                    ui.strong(title);
+                    ui.add_space(2.0);
+                    Grid::new(("about_shortcuts_grid", title))
+                        .num_columns(2)
+                        .spacing([18.0, 4.0])
+                        .show(ui, |ui| {
+                            for (keys, desc) in rows {
+                                ui.code(*keys);
+                                ui.label(*desc);
+                                ui.end_row();
+                            }
+                        });
+                }
+            });
         });
 }
 
