@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Cross-platform GUI Norton Guide reader"
 authors = ["Dave Pearson"]
+license = "GPL-3.0-or-later"
 
 [dependencies]
 directories = "6.0.0"
