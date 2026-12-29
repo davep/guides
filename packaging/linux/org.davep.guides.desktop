@@ -6,6 +6,6 @@ Comment=Cross-platform GUI Norton Guide (.ng) reader
 Exec=guides %F
 Icon=org.davep.guides
 Terminal=false
-Categories=Utility;Documentation;Development;
+Categories=Utility;Documentation;
 StartupNotify=true
 StartupWMClass=org.davep.guides

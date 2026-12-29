@@ -23,13 +23,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
       - name: Check Cargo.toml version against git tag
         id: version
         run: |
           CRATE_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-          if [[ -z "$CRATE_VERSION" ]]; then
-            echo "Could not read version from Cargo.toml" >&2
+          if [[ ! "$CRATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid or missing semver version in Cargo.toml: '${CRATE_VERSION}'" >&2
             exit 1
           fi
           echo "version=$CRATE_VERSION" >> "$GITHUB_OUTPUT"
@@ -58,6 +60,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
       - name: Ensure stable Rust toolchain with universal targets
         run: |
@@ -73,10 +77,12 @@ jobs:
         run: ./packaging/macos/bundle.sh --universal --dmg
 
       - name: Verify bundle signature and DMG
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
         run: |
           codesign --verify --deep --strict target/bundle/Guides.app
           lipo -info target/bundle/Guides.app/Contents/MacOS/guides
-          hdiutil verify "target/bundle/Guides-${{ needs.verify-tag.outputs.version }}-macos-universal.dmg"
+          hdiutil verify "target/bundle/Guides-${VERSION}-macos-universal.dmg"
 
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -102,6 +108,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
       - name: Install Linux build and packaging dependencies
         run: |
@@ -142,19 +150,23 @@ jobs:
           cp target/generate-rpm/*.rpm target/dist/
 
       - name: Download and verify pinned appimagetool (1.9.1)
+        env:
+          ARCH: ${{ matrix.arch }}
+          APPIMAGETOOL_SHA256: ${{ matrix.appimagetool_sha256 }}
         run: |
-          TOOL="/tmp/appimagetool-${{ matrix.arch }}.AppImage"
+          TOOL="/tmp/appimagetool-${ARCH}.AppImage"
           curl -fsSL \
-            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ matrix.arch }}.AppImage" \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${ARCH}.AppImage" \
             -o "$TOOL"
-          echo "${{ matrix.appimagetool_sha256 }}  $TOOL" | sha256sum -c -
+          echo "${APPIMAGETOOL_SHA256}  ${TOOL}" | sha256sum -c -
           chmod 755 "$TOOL"
 
       - name: Build AppImage and release tarball
         env:
+          ARCH: ${{ matrix.arch }}
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
-          ./packaging/linux/build-appimage.sh "/tmp/appimagetool-${{ matrix.arch }}.AppImage"
+          ./packaging/linux/build-appimage.sh "/tmp/appimagetool-${ARCH}.AppImage"
           ./packaging/linux/build-tarball.sh
 
       - name: Upload Linux artifacts
@@ -179,6 +191,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
       - name: Download all release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -187,8 +201,9 @@ jobs:
           merge-multiple: true
 
       - name: Generate SHA256SUMS.txt and render Homebrew Cask
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
         run: |
-          VERSION="${{ needs.verify-tag.outputs.version }}"
           DMG_FILE="Guides-${VERSION}-macos-universal.dmg"
 
           (
@@ -228,11 +243,12 @@ jobs:
         if: needs.verify-tag.outputs.is_tag == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+          IS_PRERELEASE: ${{ needs.verify-tag.outputs.is_prerelease }}
         run: |
-          VERSION="${{ needs.verify-tag.outputs.version }}"
           TAG="v${VERSION}"
           PRERELEASE_FLAG=()
-          if [[ "${{ needs.verify-tag.outputs.is_prerelease }}" == "true" ]]; then
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
             PRERELEASE_FLAG=(--prerelease)
           fi
 
@@ -268,13 +284,13 @@ jobs:
         if: needs.verify-tag.outputs.is_tag == 'true' && needs.verify-tag.outputs.is_prerelease != 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.verify-tag.outputs.version }}
         run: |
           if [[ -z "${GH_TOKEN}" ]]; then
             echo "HOMEBREW_TAP_TOKEN is not configured; skipping davep/homebrew-tap update."
             exit 0
           fi
 
-          VERSION="${{ needs.verify-tag.outputs.version }}"
           gh auth setup-git
           gh repo clone davep/homebrew-tap /tmp/homebrew-tap
           mkdir -p /tmp/homebrew-tap/Casks

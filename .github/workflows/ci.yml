@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -44,14 +46,15 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Validate platform metadata
+      - name: Validate macOS metadata
+        if: runner.os == 'macOS'
+        run: plutil -lint packaging/macos/Info.plist
+
+      - name: Validate Linux metadata
+        if: runner.os == 'Linux'
         run: |
-          if [[ "${{ runner.os }}" == "macOS" ]]; then
-            plutil -lint packaging/macos/Info.plist
-          else
-            desktop-file-validate packaging/linux/org.davep.guides.desktop
-            appstreamcli validate --no-net packaging/linux/org.davep.guides.metainfo.xml
-          fi
+          desktop-file-validate packaging/linux/org.davep.guides.desktop
+          appstreamcli validate --no-net packaging/linux/org.davep.guides.metainfo.xml
 
       - name: Check formatting
         run: cargo fmt --all -- --check

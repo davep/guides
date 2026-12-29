@@ -20,11 +20,9 @@
   <launchable type="desktop-id">org.davep.guides.desktop</launchable>
   <url type="homepage">https://github.com/davep/guides</url>
   <url type="bugtracker">https://github.com/davep/guides/issues</url>
-  <url type="vcs-browser">https://github.com/davep/guides</url>
   <categories>
     <category>Utility</category>
     <category>Documentation</category>
-    <category>Development</category>
   </categories>
   <content_rating type="oars-1.1" />
 </component>
