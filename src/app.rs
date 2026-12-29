@@ -39,7 +39,11 @@ use crate::ui::sidebar::show_sidebar;
 struct DetachedWindow {
     instance_id: GuideInstanceId,
     viewport_id: ViewportId,
-    rect: Option<WindowRect>,
+    /// Immutable initial geometry passed to `ViewportBuilder` (never updated while open,
+    /// so `ViewportBuilder` never fights user moves or resizes).
+    initial_rect: Option<WindowRect>,
+    /// Live geometry (`outer_rect.min` position + `inner_rect.size()` dimensions) saved to `session.json`.
+    saved_rect: Option<WindowRect>,
 }
 
 /// Brief status message shown in the bottom-right corner of the menu bar / status strip.
@@ -105,7 +109,8 @@ impl GuidesApp {
                 detached_windows.push(DetachedWindow {
                     instance_id: dw.instance_id,
                     viewport_id: viewport_id_for(dw.instance_id),
-                    rect: dw.rect,
+                    initial_rect: dw.rect,
+                    saved_rect: dw.rect,
                 });
             }
         }
@@ -243,7 +248,8 @@ impl GuidesApp {
         self.detached_windows.push(DetachedWindow {
             instance_id: id,
             viewport_id: viewport_id_for(id),
-            rect: None,
+            initial_rect: None,
+            saved_rect: None,
         });
         self.last_focused_instance = Some(id);
         self.dirty = true;
@@ -260,7 +266,8 @@ impl GuidesApp {
             self.detached_windows.push(DetachedWindow {
                 instance_id: id,
                 viewport_id: viewport_id_for(id),
-                rect: None,
+                initial_rect: None,
+                saved_rect: None,
             });
             self.last_focused_instance = Some(id);
             self.dirty = true;
@@ -426,7 +433,7 @@ impl GuidesApp {
                 .iter()
                 .map(|w| DetachedWindowSnapshot {
                     instance_id: w.instance_id,
-                    rect: w.rect,
+                    rect: w.saved_rect.or(w.initial_rect),
                 })
                 .collect(),
             last_focused_instance: self.last_focused_instance,
@@ -1352,7 +1359,8 @@ impl GuidesApp {
         for idx in 0..self.detached_windows.len() {
             let instance_id = self.detached_windows[idx].instance_id;
             let viewport_id = self.detached_windows[idx].viewport_id;
-            let initial_rect = self.detached_windows[idx].rect;
+            let initial_rect = self.detached_windows[idx].initial_rect;
+            let prev_saved_rect = self.detached_windows[idx].saved_rect;
 
             let title = self
                 .instances
@@ -1382,10 +1390,18 @@ impl GuidesApp {
                     return;
                 }
 
-                // Track detached window geometry for sticky persistence.
-                if let Some(outer) = win_ctx.input(|i| i.viewport().outer_rect) {
-                    let current = WindowRect::from_egui_rect(outer);
-                    let changed = initial_rect.is_none_or(|prev| {
+                // Track detached window position (outer_rect.min) and inner size (inner_rect.size)
+                // for sticky session persistence without feeding it back into ViewportBuilder.
+                let (outer_opt, inner_opt) =
+                    win_ctx.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect));
+                if let (Some(outer), Some(inner)) = (outer_opt, inner_opt) {
+                    let current = WindowRect {
+                        x: outer.min.x,
+                        y: outer.min.y,
+                        width: inner.width(),
+                        height: inner.height(),
+                    };
+                    let changed = prev_saved_rect.is_none_or(|prev| {
                         (prev.x - current.x).abs() > 2.0
                             || (prev.y - current.y).abs() > 2.0
                             || (prev.width - current.width).abs() > 2.0
@@ -1422,7 +1438,7 @@ impl GuidesApp {
 
         for (idx, rect) in updated_rects {
             if let Some(win) = self.detached_windows.get_mut(idx) {
-                win.rect = Some(rect);
+                win.saved_rect = Some(rect);
                 self.dirty = true;
             }
         }
@@ -1564,6 +1580,10 @@ impl eframe::App for GuidesApp {
         if self.dirty && self.last_save.elapsed() >= Duration::from_secs(2) {
             self.persist_all();
         }
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.window_fill().to_normalized_gamma_f32()
     }
 
     fn save(&mut self, _storage: &mut dyn eframe::Storage) {

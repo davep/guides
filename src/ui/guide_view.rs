@@ -623,10 +623,35 @@ pub fn show_guide_view(
         return;
     }
 
-    // 5. Status Bar pinned to the bottom & Entry Canvas filling the remaining height
-    let status_height = 24.0;
-    let canvas_height = (ui.available_height() - status_height).max(80.0);
+    // 5. Pin Entry Status Bar at the bottom first so it always claims its exact height.
+    egui::Panel::bottom(("guide_status_bar", tab.id))
+        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 4)))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(entry) = &tab.current_entry {
+                    ui.strong(entry.kind.label());
+                    ui.separator();
+                    ui.label(format!("{} lines", entry.lines.len()));
+                    ui.separator();
+                    ui.label(format!("Offset: 0x{:X}", entry.offset));
+                    if let Some(line) = tab.selected_line {
+                        ui.separator();
+                        ui.label(format!("Line {}", line + 1));
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                    let filename = tab
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    ui.weak(filename)
+                        .on_hover_text(tab.path.display().to_string());
+                });
+            });
+        });
 
+    // 6. Entry Canvas fills the exact remaining area above the status bar.
     let render_style = GuideRenderStyle {
         palette: &config.dos_palette,
         classic_roles: &config.classic_roles,
@@ -637,13 +662,13 @@ pub fn show_guide_view(
 
     let mut pending_nav: Option<u64> = None;
 
-    Frame::new()
-        .fill(render_style.canvas_background())
-        .inner_margin(Margin::symmetric(10, 6))
+    egui::CentralPanel::default()
+        .frame(
+            Frame::new()
+                .fill(render_style.canvas_background())
+                .inner_margin(Margin::symmetric(10, 6)),
+        )
         .show(ui, |ui| {
-            ui.set_min_size(Vec2::new(ui.available_width(), canvas_height));
-            ui.set_max_height(canvas_height);
-
             let mut scroll_area = ScrollArea::both()
                 .id_salt(("guide_entry_scroll", tab.id))
                 .auto_shrink([false, false]);
@@ -838,35 +863,6 @@ pub fn show_guide_view(
         tab.navigate_to(offset, None, true);
         actions.push(AppAction::MarkDirty);
     }
-
-    // 6. Entry Status Bar
-    ui.separator();
-    Frame::new()
-        .inner_margin(Margin::symmetric(8, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if let Some(entry) = &tab.current_entry {
-                    ui.strong(entry.kind.label());
-                    ui.separator();
-                    ui.label(format!("{} lines", entry.lines.len()));
-                    ui.separator();
-                    ui.label(format!("Offset: 0x{:X}", entry.offset));
-                    if let Some(line) = tab.selected_line {
-                        ui.separator();
-                        ui.label(format!("Line {}", line + 1));
-                    }
-                }
-                ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                    let filename = tab
-                        .path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    ui.weak(filename)
-                        .on_hover_text(tab.path.display().to_string());
-                });
-            });
-        });
 }
 
 fn show_inline_find_bar(
