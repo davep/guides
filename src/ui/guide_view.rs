@@ -629,6 +629,7 @@ pub fn show_guide_view(
 
     let render_style = GuideRenderStyle {
         palette: &config.dos_palette,
+        classic_roles: &config.classic_roles,
         classic_dos: config.classic_dos_view,
         dark_mode: ui.visuals().dark_mode,
         font_size: config.font_size,

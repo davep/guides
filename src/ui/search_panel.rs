@@ -201,6 +201,7 @@ pub fn show_search_panel(
             let row_height = (config.font_size + 6.0).max(20.0);
             let render_style = GuideRenderStyle {
                 palette: &config.dos_palette,
+                classic_roles: &config.classic_roles,
                 classic_dos: config.classic_dos_view,
                 dark_mode: ui.visuals().dark_mode,
                 font_size: config.font_size.min(14.0),

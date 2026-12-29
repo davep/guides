@@ -135,7 +135,7 @@ mod tests {
         let paths = StoragePaths::from_dir(dir.path());
 
         let cfg = AppConfig {
-            classic_dos_view: true,
+            classic_dos_view: false,
             font_size: 16.5,
             ..Default::default()
         };

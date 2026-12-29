@@ -79,6 +79,46 @@ impl DosPalette {
     }
 }
 
+/// Role-to-DOS-colour-slot mapping for Classic Norton Guide mode,
+/// defaulting to WEG's `TwegLibNGColours.defaultColours` assignments.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClassicColourRoles {
+    pub normal_fg: u8,
+    pub normal_bg: u8,
+    pub bold_fg: u8,
+    pub bold_bg: u8,
+    pub underline_fg: u8,
+    pub underline_bg: u8,
+    pub reverse_fg: u8,
+    pub reverse_bg: u8,
+    pub selected_fg: u8,
+    pub selected_bg: u8,
+}
+
+impl Default for ClassicColourRoles {
+    fn default() -> Self {
+        Self {
+            normal_fg: 15,    // Bright White
+            normal_bg: 1,     // Blue
+            bold_fg: 14,      // Yellow
+            bold_bg: 1,       // Blue
+            underline_fg: 13, // Light Magenta
+            underline_bg: 1,  // Blue
+            reverse_fg: 15,   // Bright White
+            reverse_bg: 4,    // Red
+            selected_fg: 15,  // Bright White
+            selected_bg: 4,   // Red
+        }
+    }
+}
+
+impl ClassicColourRoles {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 /// Overall UI chrome theme preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ThemeMode {

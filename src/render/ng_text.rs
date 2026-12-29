@@ -9,7 +9,7 @@ use egui::{Color32, FontFamily, FontId, Stroke, TextFormat};
 use norton_guide::parser::{ParseEvent, Parser};
 
 use crate::render::fonts::{GUIDE_BOLD_FONT_FAMILY, GUIDE_FONT_FAMILY};
-use crate::render::palette::DosPalette;
+use crate::render::palette::{ClassicColourRoles, DosPalette};
 
 /// Text attribute active for a parsed span inside a Norton Guide line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +93,7 @@ pub fn parse_ng_line(raw: &str) -> (String, Vec<StyledSpan>) {
 #[derive(Debug, Clone)]
 pub struct GuideRenderStyle<'a> {
     pub palette: &'a DosPalette,
+    pub classic_roles: &'a ClassicColourRoles,
     pub classic_dos: bool,
     pub dark_mode: bool,
     pub font_size: f32,
@@ -102,7 +103,7 @@ impl GuideRenderStyle<'_> {
     /// Background fill for the entry canvas.
     pub fn canvas_background(&self) -> Color32 {
         if self.classic_dos {
-            self.palette.color(1) // Classic Norton Guide DOS Blue (#0000AA)
+            self.palette.color(self.classic_roles.normal_bg)
         } else if self.dark_mode {
             Color32::from_rgb(24, 26, 32)
         } else {
@@ -113,7 +114,7 @@ impl GuideRenderStyle<'_> {
     /// Background fill for a selected/highlighted row.
     pub fn selected_row_background(&self) -> Color32 {
         if self.classic_dos {
-            self.palette.color(3) // Classic DOS Cyan highlight bar (#00AAAA)
+            self.palette.color(self.classic_roles.selected_bg)
         } else if self.dark_mode {
             Color32::from_rgb(46, 68, 102)
         } else {
@@ -124,7 +125,12 @@ impl GuideRenderStyle<'_> {
     /// Background fill for a hovered Short-entry link row.
     pub fn hovered_row_background(&self) -> Color32 {
         if self.classic_dos {
-            Color32::from_rgb(0x00, 0x33, 0xCC)
+            let bg = self.palette.color(self.classic_roles.normal_bg);
+            Color32::from_rgb(
+                bg.r().saturating_add(24),
+                bg.g().saturating_add(24),
+                bg.b().saturating_add(36),
+            )
         } else if self.dark_mode {
             Color32::from_rgb(36, 44, 58)
         } else {
@@ -135,7 +141,7 @@ impl GuideRenderStyle<'_> {
     /// Default foreground colour for normal text.
     pub fn default_fg(&self) -> Color32 {
         if self.classic_dos {
-            self.palette.color(15) // White on Blue
+            self.palette.color(self.classic_roles.normal_fg)
         } else if self.dark_mode {
             Color32::from_rgb(228, 232, 238)
         } else {
@@ -156,39 +162,44 @@ impl GuideRenderStyle<'_> {
         };
 
         if self.classic_dos {
+            let r = self.classic_roles;
+            let role_bg = |bg_slot: u8| {
+                if row_selected {
+                    base_bg
+                } else if bg_slot == r.normal_bg {
+                    Color32::TRANSPARENT
+                } else {
+                    self.palette.color(bg_slot)
+                }
+            };
+
             match style {
                 TextStyle::Normal => {
                     let fg = if row_selected {
-                        self.palette.color(0)
+                        self.palette.color(r.selected_fg)
                     } else {
-                        self.palette.color(7)
+                        self.palette.color(r.normal_fg)
                     };
                     (fg, base_bg, false, false)
                 }
-                TextStyle::Bold => {
-                    let fg = if row_selected {
-                        self.palette.color(15)
-                    } else {
-                        self.palette.color(14) // Classic Yellow for ^b
-                    };
-                    (fg, base_bg, false, true)
-                }
-                TextStyle::Underline => {
-                    let fg = if row_selected {
-                        self.palette.color(15)
-                    } else {
-                        self.palette.color(11) // Light Cyan for ^u
-                    };
-                    (fg, base_bg, true, false)
-                }
-                TextStyle::Reverse => {
-                    // Authentic reverse video: black on light grey (or inverted when selected)
-                    if row_selected {
-                        (self.palette.color(15), self.palette.color(0), false, false)
-                    } else {
-                        (self.palette.color(0), self.palette.color(7), false, false)
-                    }
-                }
+                TextStyle::Bold => (
+                    self.palette.color(r.bold_fg),
+                    role_bg(r.bold_bg),
+                    false,
+                    true,
+                ),
+                TextStyle::Underline => (
+                    self.palette.color(r.underline_fg),
+                    role_bg(r.underline_bg),
+                    true,
+                    false,
+                ),
+                TextStyle::Reverse => (
+                    self.palette.color(r.reverse_fg),
+                    self.palette.color(r.reverse_bg),
+                    false,
+                    false,
+                ),
                 TextStyle::DosColour(attr) => {
                     let (fg, bg) = self.palette.decode_attr(attr);
                     (fg, bg, false, false)
@@ -391,8 +402,10 @@ mod tests {
     fn layout_job_splits_highlights_across_styled_spans() {
         let (_, spans) = parse_ng_line("abc^bdef^bghi");
         let palette = DosPalette::default();
+        let roles = ClassicColourRoles::default();
         let style = GuideRenderStyle {
             palette: &palette,
+            classic_roles: &roles,
             classic_dos: true,
             dark_mode: true,
             font_size: 14.0,

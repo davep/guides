@@ -7,4 +7,4 @@ pub mod palette;
 
 pub use fonts::{FontCatalog, apply_guide_font};
 pub use ng_text::{GuideRenderStyle, StyledSpan, TextStyle, build_line_layout_job, parse_ng_line};
-pub use palette::{DEFAULT_DOS_PALETTE, DosPalette, ThemeMode};
+pub use palette::{ClassicColourRoles, DEFAULT_DOS_PALETTE, DosPalette, ThemeMode};

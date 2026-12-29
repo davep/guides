@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::render::fonts::BUNDLED_FONT_NAME;
-use crate::render::palette::{DosPalette, ThemeMode};
+use crate::render::palette::{ClassicColourRoles, DosPalette, ThemeMode};
 
 /// Which side of the main window the Guide Directory / Bookmarks sidebar docks to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -22,6 +22,7 @@ pub struct AppConfig {
     pub theme: ThemeMode,
     pub classic_dos_view: bool,
     pub dos_palette: DosPalette,
+    pub classic_roles: ClassicColourRoles,
     pub font_family: String,
     pub font_size: f32,
 
@@ -58,8 +59,9 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             theme: ThemeMode::System,
-            classic_dos_view: false,
+            classic_dos_view: true,
             dos_palette: DosPalette::default(),
+            classic_roles: ClassicColourRoles::default(),
             font_family: BUNDLED_FONT_NAME.to_string(),
             font_size: 14.0,
             sidebar_visible: true,

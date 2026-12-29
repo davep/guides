@@ -254,6 +254,67 @@ fn show_preferences_dialog(
                 ui.add_space(10.0);
                 ui.separator();
                 ui.horizontal(|ui| {
+                    ui.heading("Classic DOS Text Roles");
+                    if ui.button("Reset Roles").clicked() {
+                        config.classic_roles.reset();
+                        dirty = true;
+                    }
+                });
+                ui.weak("DOS colour slots (0–F) used for implicit styles in Classic DOS View.");
+                ui.add_space(4.0);
+
+                Grid::new("prefs_classic_roles_grid")
+                    .num_columns(3)
+                    .spacing([12.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.strong("Role");
+                        ui.strong("Foreground");
+                        ui.strong("Background");
+                        ui.end_row();
+
+                        let role_rows: [(&str, &mut u8, &mut u8); 5] = [
+                            (
+                                "Normal",
+                                &mut config.classic_roles.normal_fg,
+                                &mut config.classic_roles.normal_bg,
+                            ),
+                            (
+                                "Bold (^b)",
+                                &mut config.classic_roles.bold_fg,
+                                &mut config.classic_roles.bold_bg,
+                            ),
+                            (
+                                "Underline (^u)",
+                                &mut config.classic_roles.underline_fg,
+                                &mut config.classic_roles.underline_bg,
+                            ),
+                            (
+                                "Reverse (^r)",
+                                &mut config.classic_roles.reverse_fg,
+                                &mut config.classic_roles.reverse_bg,
+                            ),
+                            (
+                                "Selected Line",
+                                &mut config.classic_roles.selected_fg,
+                                &mut config.classic_roles.selected_bg,
+                            ),
+                        ];
+
+                        for (label, fg_slot, bg_slot) in role_rows {
+                            ui.label(label);
+                            if dos_slot_picker(ui, ("role_fg", label), fg_slot) {
+                                dirty = true;
+                            }
+                            if dos_slot_picker(ui, ("role_bg", label), bg_slot) {
+                                dirty = true;
+                            }
+                            ui.end_row();
+                        }
+                    });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.horizontal(|ui| {
                     ui.heading("DOS 16-Colour Palette");
                     if ui.button("Reset to Defaults").clicked() {
                         config.dos_palette.reset();
@@ -442,4 +503,20 @@ fn show_about_dialog(ctx: &Context, open: &mut bool) {
                     }
                 });
         });
+}
+
+fn dos_slot_picker(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, slot: &mut u8) -> bool {
+    let mut changed = false;
+    let current = (*slot & 0x0F) as usize;
+    egui::ComboBox::from_id_salt(id_salt)
+        .selected_text(DOS_COLOUR_NAMES[current])
+        .width(135.0)
+        .show_ui(ui, |ui| {
+            for (idx, name) in DOS_COLOUR_NAMES.iter().enumerate() {
+                if ui.selectable_value(slot, idx as u8, *name).changed() {
+                    changed = true;
+                }
+            }
+        });
+    changed
 }
