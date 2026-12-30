@@ -16,6 +16,8 @@
   ([#11](https://github.com/davep/guides/pull/11))
 - Added a warranty button to the about dialog.
   ([#11](https://github.com/davep/guides/pull/11))
+- Improved the cosmetics of the see-also menu.
+  ([#12](https://github.com/davep/guides/pull/12))
 
 ## v0.0.1
 

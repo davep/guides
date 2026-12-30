@@ -905,6 +905,7 @@ pub fn show_guide_view(
             nav.item_index,
             &mut tab.popup_scroll_to_selected,
             menu_bar_clicked,
+            true,
         );
         match outcome {
             PopupOutcome::None => {}
@@ -938,6 +939,7 @@ pub fn show_guide_view(
             selected_idx,
             &mut tab.popup_scroll_to_selected,
             see_also_button_clicked,
+            false,
         );
         match outcome {
             PopupOutcome::None => {}
@@ -1376,6 +1378,7 @@ fn show_keyboard_popup(
     selected_idx: usize,
     scroll_to_selected: &mut bool,
     opened_by_click_this_frame: bool,
+    scrollable: bool,
 ) -> PopupOutcome {
     let mut outcome = PopupOutcome::None;
     let area_resp = egui::Area::new(egui::Id::unique(id_salt))
@@ -1396,36 +1399,43 @@ fn show_keyboard_popup(
                     });
                     ui.separator();
 
-                    ScrollArea::vertical()
-                        .max_height(320.0)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            ui.with_layout(Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                                for (idx, label) in items.iter().enumerate() {
-                                    let is_selected = idx == selected_idx;
-                                    let display = if idx < 9 {
-                                        format!("{}. {label}", idx + 1)
-                                    } else {
-                                        format!("   {label}")
-                                    };
-                                    let resp = ui.add(
-                                        egui::Button::selectable(is_selected, display).truncate(),
-                                    );
-                                    if is_selected && *scroll_to_selected {
+                    let mut render_items = |ui: &mut Ui| {
+                        ui.with_layout(Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            for (idx, label) in items.iter().enumerate() {
+                                let is_selected = idx == selected_idx;
+                                let display = if idx < 9 {
+                                    format!("{}. {label}", idx + 1)
+                                } else {
+                                    format!("   {label}")
+                                };
+                                let resp = ui
+                                    .add(egui::Button::selectable(is_selected, display).truncate());
+                                if is_selected && *scroll_to_selected {
+                                    if scrollable {
                                         resp.scroll_to_me(None);
-                                        *scroll_to_selected = false;
                                     }
-                                    if resp.clicked() {
-                                        outcome = PopupOutcome::Selected(idx);
-                                    } else if resp.hovered()
-                                        && !is_selected
-                                        && matches!(outcome, PopupOutcome::None)
-                                    {
-                                        outcome = PopupOutcome::Hovered(idx);
-                                    }
+                                    *scroll_to_selected = false;
                                 }
-                            });
+                                if resp.clicked() {
+                                    outcome = PopupOutcome::Selected(idx);
+                                } else if resp.hovered()
+                                    && !is_selected
+                                    && matches!(outcome, PopupOutcome::None)
+                                {
+                                    outcome = PopupOutcome::Hovered(idx);
+                                }
+                            }
                         });
+                    };
+
+                    if scrollable {
+                        ScrollArea::vertical()
+                            .max_height(320.0)
+                            .auto_shrink([false, true])
+                            .show(ui, render_items);
+                    } else {
+                        render_items(ui);
+                    }
                 });
         });
 
