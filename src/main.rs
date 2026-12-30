@@ -9,6 +9,9 @@ use guides::app::GuidesApp;
 use guides::icon::{APP_ID, viewport_icon};
 
 fn main() -> eframe::Result {
+    #[cfg(target_os = "macos")]
+    guides::ui::macos_menu::disable_automatic_window_tabbing();
+
     let initial_files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
 
     let native_options = eframe::NativeOptions {
