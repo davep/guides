@@ -10,6 +10,8 @@
   ([#9](https://github.com/davep/guides/pull/9))
 - Cleaned up the content of the about dialog.
   ([#9](https://github.com/davep/guides/pull/9))
+- Removed native macOS tab support.
+  ([#10](https://github.com/davep/guides/pull/10))
 
 ## v0.0.1
 

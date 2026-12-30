@@ -8,6 +8,16 @@ use muda::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem,
 
 use crate::storage::SidebarSide;
 
+/// Disable macOS AppKit automatic window tabbing (`[NSWindow setAllowsAutomaticWindowTabbing:NO]`).
+///
+/// Prevents AppKit from injecting "Show Tab Bar" / "Show All Tabs" into the View menu
+/// and from merging detached windows into native OS tabs on top of `egui_dock`'s own tabs.
+pub fn disable_automatic_window_tabbing() {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
+    }
+}
+
 // Stable menu item IDs
 const ID_ABOUT: &str = "app.about";
 const ID_PREFERENCES: &str = "app.preferences";
@@ -228,6 +238,7 @@ pub struct MacMenuBar {
 impl MacMenuBar {
     /// Build and attach the native macOS menu bar to `NSApp`.
     pub fn new(ctx: &egui::Context) -> Self {
+        disable_automatic_window_tabbing();
         let root = Menu::new();
 
         // 1. App menu (initialized with "" so setting "Guides" after `init_for_nsapp`
