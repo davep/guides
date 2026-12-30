@@ -1,5 +1,7 @@
 # Guides
 
+![Guides](https://raw.githubusercontent.com/davep/guides/refs/heads/main/.images/Guides.webp)
+
 A cross-platform desktop GUI reader for Norton Guide (`.ng`) database files, written in Rust using `egui`/`eframe` and `norton-guide`.
 
 ## Features
