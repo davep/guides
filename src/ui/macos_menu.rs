@@ -19,6 +19,7 @@ const ID_FILE_ADD_FOLDER: &str = "file.add_folder";
 const ID_FILE_SAVE_TEXT: &str = "file.save_text";
 const ID_FILE_SAVE_SOURCE: &str = "file.save_source";
 const ID_FILE_CLOSE_TAB: &str = "file.close_tab";
+const ID_FILE_CLOSE_OTHER_TABS: &str = "file.close_other_tabs";
 
 const ID_EDIT_COPY_TEXT: &str = "edit.copy_text";
 const ID_EDIT_COPY_SOURCE: &str = "edit.copy_source";
@@ -67,6 +68,7 @@ pub enum MacMenuCommand {
     SaveEntryText,
     SaveEntrySource,
     CloseTab,
+    CloseOtherTabs,
 
     CopyEntryText,
     CopyEntrySource,
@@ -119,6 +121,7 @@ impl MacMenuCommand {
             ID_FILE_SAVE_TEXT => Self::SaveEntryText,
             ID_FILE_SAVE_SOURCE => Self::SaveEntrySource,
             ID_FILE_CLOSE_TAB => Self::CloseTab,
+            ID_FILE_CLOSE_OTHER_TABS => Self::CloseOtherTabs,
 
             ID_EDIT_COPY_TEXT => Self::CopyEntryText,
             ID_EDIT_COPY_SOURCE => Self::CopyEntrySource,
@@ -160,6 +163,7 @@ impl MacMenuCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuStateSnapshot {
     pub has_active: bool,
+    pub can_close_other_tabs: bool,
     pub has_entry: bool,
     pub has_selected_line: bool,
     pub has_find_query: bool,
@@ -187,6 +191,7 @@ pub struct MacMenuBar {
     item_save_text: MenuItem,
     item_save_source: MenuItem,
     item_close_tab: MenuItem,
+    item_close_other_tabs: MenuItem,
     item_copy_text: MenuItem,
     item_copy_source: MenuItem,
     item_copy_line: MenuItem,
@@ -276,6 +281,15 @@ impl MacMenuBar {
             false,
             Some(Accelerator::new(Modifiers::META, Code::KeyW)),
         );
+        let item_close_other_tabs = MenuItem::with_id(
+            ID_FILE_CLOSE_OTHER_TABS,
+            "Close Other Tabs",
+            false,
+            Some(Accelerator::new(
+                Modifiers::META | Modifiers::ALT,
+                Code::KeyW,
+            )),
+        );
         let _ = file_menu.append_items(&[
             &item_open,
             &PredefinedMenuItem::separator(),
@@ -286,6 +300,7 @@ impl MacMenuBar {
             &item_save_source,
             &PredefinedMenuItem::separator(),
             &item_close_tab,
+            &item_close_other_tabs,
         ]);
 
         // 3. Edit menu (Guide copy commands; avoids intercepting Cmd+C/V/X/A for egui TextEdit)
@@ -510,6 +525,7 @@ impl MacMenuBar {
             item_save_text,
             item_save_source,
             item_close_tab,
+            item_close_other_tabs,
             item_copy_text,
             item_copy_source,
             item_copy_line,
@@ -564,6 +580,8 @@ impl MacMenuBar {
         self.item_save_text.set_enabled(snapshot.has_entry);
         self.item_save_source.set_enabled(snapshot.has_entry);
         self.item_close_tab.set_enabled(snapshot.has_active);
+        self.item_close_other_tabs
+            .set_enabled(snapshot.can_close_other_tabs);
 
         self.item_copy_text.set_enabled(snapshot.has_entry);
         self.item_copy_source.set_enabled(snapshot.has_entry);
@@ -634,6 +652,10 @@ mod tests {
         assert_eq!(
             MacMenuCommand::from_menu_id(&MenuId::new(ID_FILE_OPEN)),
             Some(MacMenuCommand::OpenGuide)
+        );
+        assert_eq!(
+            MacMenuCommand::from_menu_id(&MenuId::new(ID_FILE_CLOSE_OTHER_TABS)),
+            Some(MacMenuCommand::CloseOtherTabs)
         );
         assert_eq!(
             MacMenuCommand::from_menu_id(&MenuId::new(ID_PREFERENCES)),

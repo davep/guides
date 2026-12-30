@@ -15,6 +15,7 @@ pub struct GuideTabViewer<'a> {
     pub instances: &'a mut HashMap<GuideInstanceId, GuideTabState>,
     pub config: &'a AppConfig,
     pub actions: &'a mut Vec<AppAction>,
+    pub docked_tab_count: usize,
 }
 
 impl TabViewer for GuideTabViewer<'_> {
@@ -59,6 +60,16 @@ impl TabViewer for GuideTabViewer<'_> {
             ui.close();
         }
         ui.separator();
+        if ui
+            .add_enabled(
+                self.docked_tab_count > 1,
+                egui::Button::new("Close Other Tabs"),
+            )
+            .clicked()
+        {
+            self.actions.push(AppAction::CloseOtherTabs(id));
+            ui.close();
+        }
     }
 
     fn allowed_in_windows(&self, _tab: &mut Self::Tab) -> bool {

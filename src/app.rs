@@ -339,6 +339,22 @@ impl GuidesApp {
         self.dirty = true;
     }
 
+    /// Return the active docked tab ID when there is at least one other docked tab to close.
+    fn close_other_tabs_target(&mut self) -> Option<GuideInstanceId> {
+        let id = self.active_instance_id()?;
+        let is_docked = self.dock_state.find_tab_from(|&t| t == id).is_some();
+        let docked_count = self.dock_state.iter_all_tabs().count();
+        (is_docked && docked_count > 1).then_some(id)
+    }
+
+    /// Close all docked tabs in the main window except `keep_id`, leaving detached windows open.
+    fn close_other_tabs(&mut self, keep_id: GuideInstanceId) {
+        if close_other_docked_tabs(&mut self.dock_state, &mut self.instances, keep_id) {
+            self.last_focused_instance = Some(keep_id);
+            self.dirty = true;
+        }
+    }
+
     /// Poll background search worker events and update the search panel state.
     fn poll_search_events(&mut self) {
         let events = self.search_manager.poll();
@@ -585,6 +601,7 @@ impl GuidesApp {
                 AppAction::DetachToWindow(id) => self.detach_to_window(id),
                 AppAction::AttachToMainWindow(id) => self.attach_to_main_window(id),
                 AppAction::CloseInstance(id) => self.close_instance(id),
+                AppAction::CloseOtherTabs(id) => self.close_other_tabs(id),
                 AppAction::LocateMissingGuide(id) => {
                     let mut dialog = rfd::FileDialog::new()
                         .set_title("Locate Norton Guide")
@@ -778,6 +795,18 @@ impl GuidesApp {
                         && let Some(id) = active_id
                     {
                         actions.push(AppAction::CloseInstance(id));
+                        ui.close();
+                    }
+                    let close_others_target = self.close_other_tabs_target();
+                    if ui
+                        .add_enabled(
+                            close_others_target.is_some(),
+                            egui::Button::new("Close Other Tabs  (Cmd/Ctrl+Alt+W)"),
+                        )
+                        .clicked()
+                        && let Some(id) = close_others_target
+                    {
+                        actions.push(AppAction::CloseOtherTabs(id));
                         ui.close();
                     }
                     ui.separator();
@@ -1149,6 +1178,11 @@ impl GuidesApp {
                         actions.push(AppAction::CloseInstance(id));
                     }
                 }
+                MacMenuCommand::CloseOtherTabs => {
+                    if let Some(id) = self.close_other_tabs_target() {
+                        actions.push(AppAction::CloseOtherTabs(id));
+                    }
+                }
                 MacMenuCommand::CopyEntryText => {
                     if let Some(id) = active_id
                         && let Some(state) = self.instances.get(&id)
@@ -1336,11 +1370,13 @@ impl GuidesApp {
     #[cfg(target_os = "macos")]
     fn sync_mac_menu(&mut self) {
         let active_id = self.active_instance_id();
+        let can_close_other_tabs = self.close_other_tabs_target().is_some();
         let active = active_id.and_then(|id| self.instances.get(&id));
         let entry = active.and_then(|s| s.current_entry.as_ref());
 
         let snapshot = MenuStateSnapshot {
             has_active: active.is_some(),
+            can_close_other_tabs,
             has_entry: entry.is_some(),
             has_selected_line: entry
                 .zip(active.and_then(|s| s.selected_line))
@@ -1457,7 +1493,12 @@ impl GuidesApp {
 
                 // Window-local Ctrl+W closes just this detached window (on macOS, Cmd+W comes via NSMenu).
                 #[cfg(not(target_os = "macos"))]
-                if win_ctx.input(|i| i.modifiers.command && i.key_pressed(Key::W)) {
+                if win_ctx.input(|i| {
+                    i.modifiers.command
+                        && !i.modifiers.alt
+                        && !i.modifiers.shift
+                        && i.key_pressed(Key::W)
+                }) {
                     to_close.push(instance_id);
                     return;
                 }
@@ -1591,16 +1632,17 @@ impl eframe::App for GuidesApp {
         );
 
         // 4. Center Multi-Guide Docking Area (or Welcome Panel when empty)
-        let has_docked_tabs = self.dock_state.iter_all_tabs().next().is_some();
+        let docked_tab_count = self.dock_state.iter_all_tabs().count();
         CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(0.0))
             .show(ui, |ui| {
-                if has_docked_tabs {
+                if docked_tab_count > 0 {
                     let style = DockStyle::from_egui(ui.style().as_ref());
                     let mut viewer = GuideTabViewer {
                         instances: &mut self.instances,
                         config: &self.config,
                         actions: &mut actions,
+                        docked_tab_count,
                     };
                     DockArea::new(&mut self.dock_state)
                         .style(style)
@@ -1702,5 +1744,127 @@ fn paths_match(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(ca), Ok(cb)) => ca == cb,
         _ => false,
+    }
+}
+
+/// Close every docked tab except `keep_id`, collapsing empty splits and removing closed
+/// instances from `instances`. Returns `true` if at least one tab was closed.
+/// Detached window entries (which are absent from `dock_state`) are left untouched.
+fn close_other_docked_tabs<T>(
+    dock_state: &mut DockState<GuideInstanceId>,
+    instances: &mut HashMap<GuideInstanceId, T>,
+    keep_id: GuideInstanceId,
+) -> bool {
+    if dock_state.find_tab_from(|&t| t == keep_id).is_none() {
+        return false;
+    }
+
+    let to_close: Vec<GuideInstanceId> = dock_state
+        .iter_all_tabs()
+        .map(|(_, &id)| id)
+        .filter(|&id| id != keep_id)
+        .collect();
+
+    if to_close.is_empty() {
+        return false;
+    }
+
+    dock_state.retain_tabs(|&mut id| id == keep_id);
+    if let Some(tab_path) = dock_state.find_tab_from(|&t| t == keep_id) {
+        let _ = dock_state.set_active_tab(tab_path);
+        dock_state.set_focused_node_and_surface(NodePath {
+            surface: tab_path.surface,
+            node: tab_path.node,
+        });
+    }
+
+    for id in to_close {
+        instances.remove(&id);
+    }
+
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_dock::NodeIndex;
+
+    fn make_instances(ids: &[u64]) -> HashMap<GuideInstanceId, ()> {
+        ids.iter().map(|&n| (GuideInstanceId(n), ())).collect()
+    }
+
+    #[test]
+    fn close_other_docked_tabs_keeps_target_in_single_pane() {
+        let id1 = GuideInstanceId(1);
+        let id2 = GuideInstanceId(2);
+        let id3 = GuideInstanceId(3);
+        let mut dock = DockState::new(vec![id1, id2, id3]);
+        let mut instances = make_instances(&[1, 2, 3]);
+
+        // Target an inactive tab (`id2`) to simulate right-click context menu.
+        assert!(close_other_docked_tabs(&mut dock, &mut instances, id2));
+
+        let remaining: Vec<GuideInstanceId> = dock.iter_all_tabs().map(|(_, &id)| id).collect();
+        assert_eq!(remaining, vec![id2]);
+        assert_eq!(dock.find_active_focused().map(|(_, &mut id)| id), Some(id2));
+        assert_eq!(instances.len(), 1);
+        assert!(instances.contains_key(&id2));
+    }
+
+    #[test]
+    fn close_other_docked_tabs_closes_across_splits_and_preserves_detached() {
+        let id1 = GuideInstanceId(1);
+        let id2 = GuideInstanceId(2);
+        let id3 = GuideInstanceId(3);
+        let detached = GuideInstanceId(99);
+
+        let mut dock = DockState::new(vec![id1]);
+        let [_, right] = dock
+            .main_surface_mut()
+            .split_right(NodeIndex::root(), 0.5, vec![id2]);
+        dock.main_surface_mut().split_below(right, 0.5, vec![id3]);
+
+        let mut instances = make_instances(&[1, 2, 3, 99]);
+
+        assert!(close_other_docked_tabs(&mut dock, &mut instances, id3));
+
+        let remaining: Vec<GuideInstanceId> = dock.iter_all_tabs().map(|(_, &id)| id).collect();
+        assert_eq!(remaining, vec![id3]);
+        assert_eq!(dock.iter_leaves().count(), 1);
+        assert_eq!(dock.find_active_focused().map(|(_, &mut id)| id), Some(id3));
+        assert!(instances.contains_key(&id3));
+        assert!(instances.contains_key(&detached));
+        assert!(!instances.contains_key(&id1));
+        assert!(!instances.contains_key(&id2));
+    }
+
+    #[test]
+    fn close_other_docked_tabs_noops_for_single_tab_or_detached_target() {
+        let id1 = GuideInstanceId(1);
+        let id2 = GuideInstanceId(2);
+        let detached = GuideInstanceId(99);
+
+        // Single docked tab -> no-op
+        let mut single_dock = DockState::new(vec![id1]);
+        let mut single_instances = make_instances(&[1, 99]);
+        assert!(!close_other_docked_tabs(
+            &mut single_dock,
+            &mut single_instances,
+            id1
+        ));
+        assert_eq!(single_dock.iter_all_tabs().count(), 1);
+        assert_eq!(single_instances.len(), 2);
+
+        // Detached target (not in dock) -> no-op even with multiple docked tabs
+        let mut multi_dock = DockState::new(vec![id1, id2]);
+        let mut multi_instances = make_instances(&[1, 2, 99]);
+        assert!(!close_other_docked_tabs(
+            &mut multi_dock,
+            &mut multi_instances,
+            detached
+        ));
+        assert_eq!(multi_dock.iter_all_tabs().count(), 2);
+        assert_eq!(multi_instances.len(), 3);
     }
 }

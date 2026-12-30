@@ -685,6 +685,7 @@ fn show_about_dialog(
                         "Application & Utilities",
                         &[
                             ("Cmd/Ctrl + O / W", "Open guide / Close tab or window"),
+                            ("Cmd/Ctrl + Alt + W", "Close other tabs"),
                             ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab in pane"),
                             ("Cmd/Ctrl + D", "Bookmark current entry"),
                             ("Cmd/Ctrl + B", "Toggle Directory / Bookmarks sidebar"),
