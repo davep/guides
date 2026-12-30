@@ -2095,9 +2095,9 @@ dependencies = [
 
 [[package]]
 name = "norton-guide"
-version = "0.0.3"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d056dcbf3daa7f4c76134cfe72431ec3bbbd531246955e1bce69de788b297189"
+checksum = "e6443b8610224f739ed10c284b8af7f7152d575761f8283d27f7cd35d90919fd"
 dependencies = [
  "thiserror 2.0.27",
 ]
