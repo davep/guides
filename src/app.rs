@@ -724,7 +724,7 @@ impl GuidesApp {
                     self.cycle_focused_pane_tab(forward);
                 }
                 AppAction::ToggleAbout => {
-                    self.dialogs.about_open = !self.dialogs.about_open;
+                    self.dialogs.toggle_about(ctx);
                 }
                 AppAction::MarkDirty => {
                     self.dirty = true;
@@ -1103,7 +1103,7 @@ impl GuidesApp {
                         ui.close();
                     }
                     if ui.button("About & Keyboard Shortcuts...").clicked() {
-                        self.dialogs.about_open = true;
+                        self.dialogs.open_about(ui.ctx());
                         ui.close();
                     }
                 });
@@ -1133,7 +1133,7 @@ impl GuidesApp {
         for cmd in cmds {
             match cmd {
                 MacMenuCommand::About => {
-                    self.dialogs.about_open = true;
+                    self.dialogs.open_about(ctx);
                 }
                 MacMenuCommand::Preferences => {
                     self.dialogs.preferences_open = true;
@@ -1174,7 +1174,9 @@ impl GuidesApp {
                     }
                 }
                 MacMenuCommand::CloseTab => {
-                    if let Some(id) = active_id {
+                    if self.dialogs.about_open && self.dialogs.about_focused {
+                        self.dialogs.close_about();
+                    } else if let Some(id) = active_id {
                         actions.push(AppAction::CloseInstance(id));
                     }
                 }
@@ -1370,12 +1372,14 @@ impl GuidesApp {
     #[cfg(target_os = "macos")]
     fn sync_mac_menu(&mut self) {
         let active_id = self.active_instance_id();
-        let can_close_other_tabs = self.close_other_tabs_target().is_some();
+        let about_focused = self.dialogs.about_open && self.dialogs.about_focused;
+        let can_close_other_tabs = !about_focused && self.close_other_tabs_target().is_some();
         let active = active_id.and_then(|id| self.instances.get(&id));
         let entry = active.and_then(|s| s.current_entry.as_ref());
 
         let snapshot = MenuStateSnapshot {
             has_active: active.is_some(),
+            can_close: active.is_some() || about_focused,
             can_close_other_tabs,
             has_entry: entry.is_some(),
             has_selected_line: entry

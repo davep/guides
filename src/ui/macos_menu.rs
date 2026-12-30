@@ -163,6 +163,7 @@ impl MacMenuCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuStateSnapshot {
     pub has_active: bool,
+    pub can_close: bool,
     pub can_close_other_tabs: bool,
     pub has_entry: bool,
     pub has_selected_line: bool,
@@ -579,7 +580,7 @@ impl MacMenuBar {
 
         self.item_save_text.set_enabled(snapshot.has_entry);
         self.item_save_source.set_enabled(snapshot.has_entry);
-        self.item_close_tab.set_enabled(snapshot.has_active);
+        self.item_close_tab.set_enabled(snapshot.can_close);
         self.item_close_other_tabs
             .set_enabled(snapshot.can_close_other_tabs);
 

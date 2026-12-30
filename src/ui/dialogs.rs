@@ -3,7 +3,10 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, Grid, Key, RichText, ScrollArea, Window};
+use egui::{
+    CentralPanel, Context, Frame, Grid, Key, Layout, Margin, Panel, Pos2, Rect, RichText,
+    ScrollArea, Ui, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId, Window,
+};
 
 use crate::guide_engine::GuideCredits;
 use crate::render::FontCatalog;
@@ -28,6 +31,14 @@ pub enum BookmarkDialogMode {
     },
 }
 
+const ABOUT_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 580.0);
+const ABOUT_MIN_SIZE: Vec2 = egui::vec2(580.0, 400.0);
+
+/// Stable viewport ID for the free-floating native "About Guides" window.
+pub fn about_viewport_id() -> ViewportId {
+    ViewportId::from_hash_of("guides_about_window")
+}
+
 /// Active dialog windows tracked by `GuidesApp`.
 #[derive(Default)]
 pub struct DialogState {
@@ -35,19 +46,21 @@ pub struct DialogState {
     pub preferences_open: bool,
     pub bookmark: Option<BookmarkDialogMode>,
     pub about_open: bool,
+    pub about_focused: bool,
+    about_initial_pos: Option<Pos2>,
     app_icon_texture: Option<egui::TextureHandle>,
 }
 
 impl DialogState {
-    /// True if any modal/auxiliary dialog is currently open.
+    /// True if any in-window modal/auxiliary dialog is currently open.
+    ///
+    /// The free-floating non-modal About window is intentionally excluded so users
+    /// can keep it open beside a guide as a keyboard-shortcut reference.
     pub fn any_open(&self) -> bool {
-        self.credits.is_some()
-            || self.preferences_open
-            || self.bookmark.is_some()
-            || self.about_open
+        self.credits.is_some() || self.preferences_open || self.bookmark.is_some()
     }
 
-    /// Close the topmost open dialog on `Esc`. Returns `true` if a dialog was closed.
+    /// Close the topmost open in-window dialog on `Esc`. Returns `true` if a dialog was closed.
     pub fn close_topmost(&mut self) -> bool {
         if self.bookmark.is_some() {
             self.bookmark = None;
@@ -61,12 +74,45 @@ impl DialogState {
             self.preferences_open = false;
             return true;
         }
-        if self.about_open {
-            self.about_open = false;
-            return true;
-        }
         false
     }
+
+    /// Open the free-floating About window (centered over the parent viewport),
+    /// or raise and focus it if it is already open.
+    pub fn open_about(&mut self, ctx: &Context) {
+        if self.about_open {
+            ctx.send_viewport_cmd_to(about_viewport_id(), ViewportCommand::Focus);
+            return;
+        }
+        self.about_initial_pos = ctx
+            .input(|i| i.viewport().outer_rect)
+            .map(|outer| centered_window_position(outer, ABOUT_DEFAULT_SIZE));
+        self.about_open = true;
+        self.about_focused = false;
+    }
+
+    /// Close the free-floating About window and reset its transient viewport state.
+    pub fn close_about(&mut self) {
+        self.about_open = false;
+        self.about_focused = false;
+        self.about_initial_pos = None;
+    }
+
+    /// Toggle the free-floating About window open or closed.
+    pub fn toggle_about(&mut self, ctx: &Context) {
+        if self.about_open {
+            self.close_about();
+        } else {
+            self.open_about(ctx);
+        }
+    }
+}
+
+fn centered_window_position(parent_outer: Rect, child_size: Vec2) -> Pos2 {
+    egui::pos2(
+        parent_outer.center().x - child_size.x * 0.5,
+        parent_outer.center().y - child_size.y * 0.5,
+    )
 }
 
 /// Render all open dialogs on top of the main viewport.
@@ -87,7 +133,7 @@ pub fn show_dialogs(
         actions,
     );
     show_bookmark_dialog(ctx, &mut dialogs.bookmark, bookmarks, actions);
-    show_about_dialog(ctx, &mut dialogs.about_open, &mut dialogs.app_icon_texture);
+    show_about_dialog(ctx, dialogs);
 }
 
 fn show_credits_dialog(
@@ -598,121 +644,212 @@ fn show_bookmark_dialog(
     }
 }
 
-fn show_about_dialog(
-    ctx: &Context,
-    open: &mut bool,
-    app_icon_texture: &mut Option<egui::TextureHandle>,
-) {
-    if !*open {
+fn show_about_dialog(ctx: &Context, dialogs: &mut DialogState) {
+    if !dialogs.about_open {
+        dialogs.about_focused = false;
         return;
     }
-    let texture = app_icon_texture.get_or_insert_with(|| crate::icon::load_app_icon_texture(ctx));
-    Window::new("About Guides")
-        .id(egui::Id::unique("about_dialog"))
-        .open(open)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(500.0)
-        .default_height(520.0)
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Image::new(egui::load::SizedTexture::from_handle(texture))
-                        .fit_to_exact_size(egui::vec2(56.0, 56.0)),
-                );
-                ui.add_space(6.0);
-                ui.vertical(|ui| {
-                    ui.heading("Guides");
-                    ui.label("Cross-platform GUI Norton Guide (.ng) reader");
-                    ui.weak(format!(
-                        "Version {} • Built with Rust, egui, and norton-guide",
-                        env!("CARGO_PKG_VERSION")
-                    ));
-                });
-            });
+
+    let texture = dialogs
+        .app_icon_texture
+        .get_or_insert_with(|| crate::icon::load_app_icon_texture(ctx))
+        .clone();
+
+    let mut builder = ViewportBuilder::default()
+        .with_app_id(crate::icon::APP_ID)
+        .with_title("About Guides")
+        .with_inner_size(ABOUT_DEFAULT_SIZE)
+        .with_min_inner_size(ABOUT_MIN_SIZE)
+        .with_minimize_button(false)
+        .with_maximize_button(false)
+        .with_resizable(true)
+        .with_taskbar(false)
+        .with_window_type(egui::X11WindowType::Dialog);
+
+    if let Some(pos) = dialogs.about_initial_pos {
+        builder = builder.with_position(pos);
+    }
+
+    let mut should_close = false;
+    let mut is_focused = false;
+
+    ctx.show_viewport_immediate(about_viewport_id(), builder, |ui, class| {
+        let about_ctx = ui.ctx().clone();
+
+        if about_ctx.input(|i| i.viewport().close_requested()) {
+            should_close = true;
+            return;
+        }
+
+        is_focused = about_ctx.input(|i| i.viewport().focused == Some(true));
+
+        let dismiss_key = about_ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            let ctrl = i.modifiers.ctrl;
+            let alt = i.modifiers.alt;
+            let shift = i.modifiers.shift;
+            let no_mods = !cmd && !ctrl && !alt && !shift;
+            let shift_only = shift && !cmd && !ctrl && !alt;
+
+            let close_shortcut =
+                !cfg!(target_os = "macos") && cmd && !alt && !shift && i.key_pressed(Key::W);
+
+            i.key_pressed(Key::Escape)
+                || (no_mods && i.key_pressed(Key::Q))
+                || i.key_pressed(Key::Questionmark)
+                || (shift_only && i.key_pressed(Key::Slash))
+                || close_shortcut
+        });
+
+        if dismiss_key {
+            should_close = true;
+            return;
+        }
+
+        if class == ViewportClass::EmbeddedWindow {
+            show_about_header(ui, &texture);
             ui.add_space(8.0);
             ui.separator();
-            ScrollArea::vertical().show(ui, |ui| {
-                let sections: [(&str, &[(&str, &str)]); 4] = [
-                    (
-                        "Guide Menus & See Also",
-                        &[
-                            (
-                                "m / F10",
-                                "Open guide menus (h/l switch menu, j/k/1-9/Enter pick)",
-                            ),
-                            ("a", "Open See Also list (j/k/1-9/Enter pick)"),
-                        ],
-                    ),
-                    (
-                        "Entry Viewer (vi / less style)",
-                        &[
-                            ("j / k  or  Up / Down", "Move down / up one line"),
-                            (
-                                "h / l  or  Left / Right",
-                                "Scroll horizontally left / right",
-                            ),
-                            ("0", "Scroll horizontally to column 0"),
-                            ("Space / f / PgDn", "Page down"),
-                            ("b / PgUp", "Page up"),
-                            ("d / Ctrl+D   u / Ctrl+U", "Half-page down / up"),
-                            ("g / Home   G / End", "Top / bottom of entry"),
-                            ("Enter", "Follow link on selected Short-entry line"),
-                        ],
-                    ),
-                    (
-                        "Search & Navigation",
-                        &[
-                            (
-                                "/  or  Cmd/Ctrl+F",
-                                "Find in current entry (Enter returns focus)",
-                            ),
-                            ("n / N  or  F3 / Shift+F3", "Next / previous match in entry"),
-                            ("Cmd/Ctrl + Shift + F", "Global search (Guide / Directory)"),
-                            (
-                                "Esc / Backspace / q",
-                                "Close popup/find bar, or Up to parent",
-                            ),
-                            ("H / L  or  Alt+← / Alt+→", "History Back / Forward"),
-                            (
-                                "[ / p / Ctrl+←   ] / Ctrl+→",
-                                "Previous / Next entry in guide",
-                            ),
-                            ("Cmd/Ctrl + Home", "First entry in guide"),
-                        ],
-                    ),
-                    (
-                        "Application & Utilities",
-                        &[
-                            ("Cmd/Ctrl + O / W", "Open guide / Close tab or window"),
-                            ("Cmd/Ctrl + Alt + W", "Close other tabs"),
-                            ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab in pane"),
-                            ("Cmd/Ctrl + D", "Bookmark current entry"),
-                            ("Cmd/Ctrl + B", "Toggle Directory / Bookmarks sidebar"),
-                            ("y / Y", "Copy selected line / entire entry text"),
-                            ("i / ?", "Guide credits / Toggle this help dialog"),
-                            ("Cmd/Ctrl + = / - / 0", "Zoom guide font size"),
-                        ],
-                    ),
-                ];
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, show_about_shortcuts);
+            ui.separator();
+            if show_about_footer(ui) {
+                should_close = true;
+            }
+        } else {
+            Panel::bottom("about_dialog_footer")
+                .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(16, 10)))
+                .show(ui, |ui| {
+                    if show_about_footer(ui) {
+                        should_close = true;
+                    }
+                });
 
-                for (title, rows) in sections {
-                    ui.add_space(6.0);
-                    ui.strong(title);
-                    ui.add_space(2.0);
-                    Grid::new(("about_shortcuts_grid", title))
-                        .num_columns(2)
-                        .spacing([18.0, 4.0])
-                        .show(ui, |ui| {
-                            for (keys, desc) in rows {
-                                ui.code(*keys);
-                                ui.label(*desc);
-                                ui.end_row();
-                            }
-                        });
+            CentralPanel::default()
+                .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(16, 14)))
+                .show(ui, |ui| {
+                    show_about_header(ui, &texture);
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, show_about_shortcuts);
+                });
+        }
+    });
+
+    if should_close {
+        dialogs.close_about();
+    } else {
+        dialogs.about_focused = is_focused;
+    }
+}
+
+fn show_about_header(ui: &mut Ui, texture: &egui::TextureHandle) {
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Image::new(egui::load::SizedTexture::from_handle(texture))
+                .fit_to_exact_size(egui::vec2(56.0, 56.0)),
+        );
+        ui.add_space(6.0);
+        ui.vertical(|ui| {
+            ui.heading("Guides");
+            ui.label("Cross-platform GUI Norton Guide reader");
+            ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
+        });
+    });
+}
+
+fn show_about_footer(ui: &mut Ui) -> bool {
+    let mut close_clicked = false;
+    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+        if ui.button("Close").clicked() {
+            close_clicked = true;
+        }
+    });
+    close_clicked
+}
+
+fn show_about_shortcuts(ui: &mut Ui) {
+    let sections: [(&str, &[(&str, &str)]); 4] = [
+        (
+            "Guide Menus & See Also",
+            &[
+                (
+                    "m / F10",
+                    "Open guide menus (h/l switch menu, j/k/1-9/Enter pick)",
+                ),
+                ("a", "Open See Also list (j/k/1-9/Enter pick)"),
+            ],
+        ),
+        (
+            "Entry Viewer (vi / less style)",
+            &[
+                ("j / k  or  Up / Down", "Move down / up one line"),
+                (
+                    "h / l  or  Left / Right",
+                    "Scroll horizontally left / right",
+                ),
+                ("0", "Scroll horizontally to column 0"),
+                ("Space / f / PgDn", "Page down"),
+                ("b / PgUp", "Page up"),
+                ("d / Ctrl+D   u / Ctrl+U", "Half-page down / up"),
+                ("g / Home   G / End", "Top / bottom of entry"),
+                ("Enter", "Follow link on selected Short-entry line"),
+            ],
+        ),
+        (
+            "Search & Navigation",
+            &[
+                (
+                    "/  or  Cmd/Ctrl+F",
+                    "Find in current entry (Enter returns focus)",
+                ),
+                ("n / N  or  F3 / Shift+F3", "Next / previous match in entry"),
+                ("Cmd/Ctrl + Shift + F", "Global search (Guide / Directory)"),
+                (
+                    "Esc / Backspace / q",
+                    "Close popup/find bar, or Up to parent",
+                ),
+                ("H / L  or  Alt+← / Alt+→", "History Back / Forward"),
+                (
+                    "[ / p / Ctrl+←   ] / Ctrl+→",
+                    "Previous / Next entry in guide",
+                ),
+                ("Cmd/Ctrl + Home", "First entry in guide"),
+            ],
+        ),
+        (
+            "Application & Utilities",
+            &[
+                ("Cmd/Ctrl + O / W", "Open guide / Close tab or window"),
+                ("Cmd/Ctrl + Alt + W", "Close other tabs"),
+                ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab in pane"),
+                ("Cmd/Ctrl + D", "Bookmark current entry"),
+                ("Cmd/Ctrl + B", "Toggle Directory / Bookmarks sidebar"),
+                ("y / Y", "Copy selected line / entire entry text"),
+                ("i / ?", "Guide credits / Toggle this help dialog"),
+                ("Cmd/Ctrl + = / - / 0", "Zoom guide font size"),
+            ],
+        ),
+    ];
+
+    for (title, rows) in sections {
+        ui.add_space(6.0);
+        ui.strong(title);
+        ui.add_space(2.0);
+        Grid::new(("about_shortcuts_grid", title))
+            .num_columns(2)
+            .spacing([18.0, 4.0])
+            .show(ui, |ui| {
+                for (keys, desc) in rows {
+                    ui.code(*keys);
+                    ui.add(egui::Label::new(*desc).wrap());
+                    ui.end_row();
                 }
             });
-        });
+    }
 }
 
 fn show_modern_colour_grid(
@@ -777,4 +914,46 @@ fn dos_slot_picker(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, slot: &mut u
             }
         });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn about_window_is_non_modal_and_excluded_from_in_window_dialogs() {
+        let mut dialogs = DialogState {
+            about_open: true,
+            about_focused: true,
+            ..Default::default()
+        };
+
+        assert!(!dialogs.any_open());
+        assert!(!dialogs.close_topmost());
+        assert!(dialogs.about_open);
+
+        dialogs.preferences_open = true;
+        assert!(dialogs.any_open());
+        assert!(dialogs.close_topmost());
+        assert!(!dialogs.preferences_open);
+        assert!(dialogs.about_open);
+
+        dialogs.close_about();
+        assert!(!dialogs.about_open);
+        assert!(!dialogs.about_focused);
+        assert!(dialogs.about_initial_pos.is_none());
+    }
+
+    #[test]
+    fn centered_window_position_centers_over_parent_including_negative_monitors() {
+        let parent = Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(1000.0, 800.0));
+        let pos = centered_window_position(parent, egui::vec2(520.0, 560.0));
+        assert_eq!(pos, egui::pos2(340.0, 320.0));
+
+        // Secondary monitor to the left of primary with negative X coordinates.
+        let left_monitor_parent =
+            Rect::from_min_size(egui::pos2(-1200.0, 100.0), egui::vec2(800.0, 600.0));
+        let left_pos = centered_window_position(left_monitor_parent, egui::vec2(520.0, 560.0));
+        assert_eq!(left_pos, egui::pos2(-1060.0, 120.0));
+    }
 }
