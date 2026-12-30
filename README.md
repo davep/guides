@@ -166,6 +166,7 @@ If you replace `assets/icons/icon-1024.png`, run `./scripts/generate-icons.sh` (
 | `Cmd/Ctrl+Shift+F` | Global search (current guide or directory) |
 | `Cmd/Ctrl+O` | Open guide |
 | `Cmd/Ctrl+W` | Close tab or window |
+| `Cmd/Ctrl+Alt+W` | Close other tabs |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab in pane |
 | `Cmd/Ctrl+D` | Bookmark current entry |
 | `Cmd/Ctrl+B` | Toggle Directory / Bookmarks sidebar |

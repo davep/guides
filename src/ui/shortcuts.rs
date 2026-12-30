@@ -14,9 +14,9 @@ use crate::ui::search_panel::GlobalSearchPanelState;
 
 /// Handle global main-window keyboard shortcuts (file/sidebar/search/zoom/tab cycling).
 ///
-/// On macOS, `Cmd+O`, `Cmd+B`, `Cmd+Shift+F`, `Cmd+W`, `Cmd+D`, `Cmd+=`, `Cmd+-`,
-/// and `Cmd+0` are dispatched by the native `NSMenu` accelerators in `macos_menu.rs`,
-/// so we skip them here to prevent double-triggering.
+/// On macOS, `Cmd+O`, `Cmd+B`, `Cmd+Shift+F`, `Cmd+W`, `Cmd+Option+W`, `Cmd+D`,
+/// `Cmd+=`, `Cmd+-`, and `Cmd+0` are dispatched by the native `NSMenu` accelerators
+/// in `macos_menu.rs`, so we skip them here to prevent double-triggering.
 pub fn handle_global_shortcuts(
     ctx: &Context,
     config: &mut AppConfig,
@@ -40,6 +40,7 @@ pub fn handle_global_shortcuts(
         {
             let cmd = i.modifiers.command;
             let shift = i.modifiers.shift;
+            let alt = i.modifiers.alt;
 
             if cmd && !shift && i.key_pressed(Key::O) {
                 actions.push(AppAction::BrowseOpenGuide);
@@ -55,10 +56,19 @@ pub fn handle_global_shortcuts(
             }
             if cmd
                 && !shift
+                && !alt
                 && i.key_pressed(Key::W)
                 && let Some(id) = focused_id
             {
                 actions.push(AppAction::CloseInstance(id));
+            }
+            if cmd
+                && alt
+                && !shift
+                && i.key_pressed(Key::W)
+                && let Some(id) = focused_id
+            {
+                actions.push(AppAction::CloseOtherTabs(id));
             }
             if cmd
                 && !shift

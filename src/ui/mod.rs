@@ -44,6 +44,8 @@ pub enum AppAction {
     AttachToMainWindow(GuideInstanceId),
     /// Close a guide tab or detached window.
     CloseInstance(GuideInstanceId),
+    /// Close all docked tabs in the main window except the specified tab.
+    CloseOtherTabs(GuideInstanceId),
     /// Prompt the user to locate a moved/missing guide file for an existing tab.
     LocateMissingGuide(GuideInstanceId),
     /// Retry opening a failed guide instance.
