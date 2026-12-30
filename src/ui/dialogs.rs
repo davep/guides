@@ -937,25 +937,43 @@ fn show_legal_notice_dialog(ctx: &Context, dialogs: &mut DialogState) {
 fn show_legal_notice_body(ui: &mut Ui, kind: LegalNoticeKind) {
     ui.add(egui::Label::new(kind.body()).wrap());
     ui.add_space(12.0);
-    show_wrapped_text_with_link(
+    let url_label = format!("<{GNU_LICENSES_URL}>");
+    show_wrapped_spans(
         ui,
-        "You should have received a copy of the GNU General Public License along with this \
-         program.  If not, see ",
-        GNU_LICENSES_URL,
-        ".",
+        &[
+            InlineSpan::Text(
+                "You should have received a copy of the GNU General Public License along with \
+                 this program.  If not, see ",
+            ),
+            InlineSpan::Link {
+                label: &url_label,
+                url: GNU_LICENSES_URL,
+            },
+            InlineSpan::Text("."),
+        ],
     );
 }
 
-fn show_wrapped_text_with_link(ui: &mut Ui, prefix: &str, url: &str, suffix: &str) {
+enum InlineSpan<'a> {
+    Text(&'a str),
+    Link { label: &'a str, url: &'a str },
+}
+
+fn show_wrapped_spans(ui: &mut Ui, spans: &[InlineSpan<'_>]) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 2.0);
         ui.spacing_mut().interact_size.y = 0.0;
-        for word in prefix.split_inclusive(' ') {
-            ui.label(word);
-        }
-        ui.hyperlink_to(format!("<{url}>"), url);
-        if !suffix.is_empty() {
-            ui.label(suffix);
+        for span in spans {
+            match *span {
+                InlineSpan::Text(text) => {
+                    for word in text.split_inclusive(' ') {
+                        ui.label(word);
+                    }
+                }
+                InlineSpan::Link { label, url } => {
+                    ui.hyperlink_to(label, url);
+                }
+            }
         }
     });
 }
@@ -979,6 +997,23 @@ fn show_about_header(ui: &mut Ui, texture: &egui::TextureHandle) {
             ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
         });
     });
+    ui.add_space(10.0);
+    show_wrapped_spans(
+        ui,
+        &[
+            InlineSpan::Text("Guides is created by and maintained by "),
+            InlineSpan::Link {
+                label: "Dave Pearson",
+                url: "https://www.davep.org/",
+            },
+            InlineSpan::Text("; it is Free Software and can be "),
+            InlineSpan::Link {
+                label: "found on GitHub",
+                url: "https://github.com/davep/guides",
+            },
+            InlineSpan::Text("."),
+        ],
+    );
 }
 
 fn show_about_footer(ui: &mut Ui) -> AboutFooterAction {
