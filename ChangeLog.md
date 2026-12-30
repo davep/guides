@@ -12,6 +12,10 @@
   ([#9](https://github.com/davep/guides/pull/9))
 - Removed native macOS tab support.
   ([#10](https://github.com/davep/guides/pull/10))
+- Added a licence button to the about dialog.
+  ([#11](https://github.com/davep/guides/pull/11))
+- Added a warranty button to the about dialog.
+  ([#11](https://github.com/davep/guides/pull/11))
 
 ## v0.0.1
 
