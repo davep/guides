@@ -12,6 +12,7 @@ keywords = ["norton-guide", "gui", "egui", "dos", "documentation"]
 categories = ["gui", "development-tools"]
 exclude = [
     ".github/",
+    ".images/",
     "packaging/",
     "scripts/",
     "assets/icons/Guides.icns",
