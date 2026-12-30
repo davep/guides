@@ -756,10 +756,7 @@ fn show_about_header(ui: &mut Ui, texture: &egui::TextureHandle) {
         ui.vertical(|ui| {
             ui.heading("Guides");
             ui.label("Cross-platform GUI Norton Guide reader");
-            ui.weak(format!(
-                "Version {}",
-                env!("CARGO_PKG_VERSION")
-            ));
+            ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
         });
     });
 }
