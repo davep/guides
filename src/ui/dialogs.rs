@@ -33,10 +33,50 @@ pub enum BookmarkDialogMode {
 
 const ABOUT_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 580.0);
 const ABOUT_MIN_SIZE: Vec2 = egui::vec2(580.0, 400.0);
+const LEGAL_NOTICE_DEFAULT_SIZE: Vec2 = egui::vec2(460.0, 210.0);
+const LEGAL_NOTICE_MIN_SIZE: Vec2 = egui::vec2(380.0, 180.0);
+const GNU_LICENSES_URL: &str = "https://www.gnu.org/licenses/";
+
+/// Legal notice variant shown in the reusable Licence / Warranty dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LegalNoticeKind {
+    Licence,
+    Warranty,
+}
+
+impl LegalNoticeKind {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Licence => "Licence",
+            Self::Warranty => "Warranty",
+        }
+    }
+
+    pub fn body(self) -> &'static str {
+        match self {
+            Self::Licence => {
+                "This program is free software: you can redistribute it and/or modify it under \
+                 the terms of the GNU General Public License as published by the Free Software \
+                 Foundation, either version 3 of the License, or (at your option) any later \
+                 version."
+            }
+            Self::Warranty => {
+                "This program is distributed in the hope that it will be useful, but WITHOUT ANY \
+                 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A \
+                 PARTICULAR PURPOSE.  See the GNU General Public License for more details."
+            }
+        }
+    }
+}
 
 /// Stable viewport ID for the free-floating native "About Guides" window.
 pub fn about_viewport_id() -> ViewportId {
     ViewportId::from_hash_of("guides_about_window")
+}
+
+/// Stable viewport ID for the reusable free-floating Licence / Warranty dialog.
+pub fn legal_notice_viewport_id() -> ViewportId {
+    ViewportId::from_hash_of("guides_legal_notice_window")
 }
 
 /// Active dialog windows tracked by `GuidesApp`.
@@ -48,14 +88,18 @@ pub struct DialogState {
     pub about_open: bool,
     pub about_focused: bool,
     about_initial_pos: Option<Pos2>,
+    about_last_outer_rect: Option<Rect>,
+    pub legal_notice: Option<LegalNoticeKind>,
+    pub legal_notice_focused: bool,
+    legal_notice_initial_pos: Option<Pos2>,
     app_icon_texture: Option<egui::TextureHandle>,
 }
 
 impl DialogState {
     /// True if any in-window modal/auxiliary dialog is currently open.
     ///
-    /// The free-floating non-modal About window is intentionally excluded so users
-    /// can keep it open beside a guide as a keyboard-shortcut reference.
+    /// Free-floating non-modal windows (About, Licence/Warranty) are intentionally excluded
+    /// so users can keep them open beside a guide as a reference.
     pub fn any_open(&self) -> bool {
         self.credits.is_some() || self.preferences_open || self.bookmark.is_some()
     }
@@ -72,6 +116,26 @@ impl DialogState {
         }
         if self.preferences_open {
             self.preferences_open = false;
+            return true;
+        }
+        false
+    }
+
+    /// True if a free-floating auxiliary dialog window (About or Licence/Warranty) is focused.
+    pub fn has_focused_auxiliary_window(&self) -> bool {
+        (self.legal_notice.is_some() && self.legal_notice_focused)
+            || (self.about_open && self.about_focused)
+    }
+
+    /// Close whichever free-floating auxiliary dialog window currently has focus.
+    /// Returns `true` if an auxiliary window was closed.
+    pub fn close_focused_auxiliary_window(&mut self) -> bool {
+        if self.legal_notice.is_some() && self.legal_notice_focused {
+            self.close_legal_notice();
+            return true;
+        }
+        if self.about_open && self.about_focused {
+            self.close_about();
             return true;
         }
         false
@@ -96,6 +160,7 @@ impl DialogState {
         self.about_open = false;
         self.about_focused = false;
         self.about_initial_pos = None;
+        self.about_last_outer_rect = None;
     }
 
     /// Toggle the free-floating About window open or closed.
@@ -105,6 +170,29 @@ impl DialogState {
         } else {
             self.open_about(ctx);
         }
+    }
+
+    /// Open (or switch & refocus) the reusable free-floating Licence / Warranty dialog.
+    pub fn open_legal_notice(&mut self, ctx: &Context, kind: LegalNoticeKind) {
+        if self.legal_notice.is_some() {
+            self.legal_notice = Some(kind);
+            ctx.send_viewport_cmd_to(legal_notice_viewport_id(), ViewportCommand::Focus);
+            return;
+        }
+        let anchor_rect = self
+            .about_last_outer_rect
+            .or_else(|| ctx.input(|i| i.viewport().outer_rect));
+        self.legal_notice_initial_pos =
+            anchor_rect.map(|outer| centered_window_position(outer, LEGAL_NOTICE_DEFAULT_SIZE));
+        self.legal_notice = Some(kind);
+        self.legal_notice_focused = false;
+    }
+
+    /// Close the free-floating Licence / Warranty dialog and reset its transient viewport state.
+    pub fn close_legal_notice(&mut self) {
+        self.legal_notice = None;
+        self.legal_notice_focused = false;
+        self.legal_notice_initial_pos = None;
     }
 }
 
@@ -134,6 +222,7 @@ pub fn show_dialogs(
     );
     show_bookmark_dialog(ctx, &mut dialogs.bookmark, bookmarks, actions);
     show_about_dialog(ctx, dialogs);
+    show_legal_notice_dialog(ctx, dialogs);
 }
 
 fn show_credits_dialog(
@@ -672,6 +761,8 @@ fn show_about_dialog(ctx: &Context, dialogs: &mut DialogState) {
 
     let mut should_close = false;
     let mut is_focused = false;
+    let mut outer_rect = None;
+    let mut open_legal: Option<LegalNoticeKind> = None;
 
     ctx.show_viewport_immediate(about_viewport_id(), builder, |ui, class| {
         let about_ctx = ui.ctx().clone();
@@ -682,6 +773,7 @@ fn show_about_dialog(ctx: &Context, dialogs: &mut DialogState) {
         }
 
         is_focused = about_ctx.input(|i| i.viewport().focused == Some(true));
+        outer_rect = about_ctx.input(|i| i.viewport().outer_rect);
 
         let dismiss_key = about_ctx.input(|i| {
             let cmd = i.modifiers.command;
@@ -714,16 +806,18 @@ fn show_about_dialog(ctx: &Context, dialogs: &mut DialogState) {
                 .auto_shrink([false, false])
                 .show(ui, show_about_shortcuts);
             ui.separator();
-            if show_about_footer(ui) {
-                should_close = true;
+            match show_about_footer(ui) {
+                AboutFooterAction::None => {}
+                AboutFooterAction::OpenLegal(kind) => open_legal = Some(kind),
+                AboutFooterAction::Close => should_close = true,
             }
         } else {
             Panel::bottom("about_dialog_footer")
                 .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(16, 10)))
-                .show(ui, |ui| {
-                    if show_about_footer(ui) {
-                        should_close = true;
-                    }
+                .show(ui, |ui| match show_about_footer(ui) {
+                    AboutFooterAction::None => {}
+                    AboutFooterAction::OpenLegal(kind) => open_legal = Some(kind),
+                    AboutFooterAction::Close => should_close = true,
                 });
 
             CentralPanel::default()
@@ -743,7 +837,151 @@ fn show_about_dialog(ctx: &Context, dialogs: &mut DialogState) {
         dialogs.close_about();
     } else {
         dialogs.about_focused = is_focused;
+        if outer_rect.is_some() {
+            dialogs.about_last_outer_rect = outer_rect;
+        }
     }
+
+    if let Some(kind) = open_legal {
+        dialogs.open_legal_notice(ctx, kind);
+    }
+}
+
+fn show_legal_notice_dialog(ctx: &Context, dialogs: &mut DialogState) {
+    let Some(kind) = dialogs.legal_notice else {
+        dialogs.legal_notice_focused = false;
+        return;
+    };
+
+    let mut builder = ViewportBuilder::default()
+        .with_app_id(crate::icon::APP_ID)
+        .with_title(kind.title())
+        .with_inner_size(LEGAL_NOTICE_DEFAULT_SIZE)
+        .with_min_inner_size(LEGAL_NOTICE_MIN_SIZE)
+        .with_minimize_button(false)
+        .with_maximize_button(false)
+        .with_resizable(true)
+        .with_taskbar(false)
+        .with_window_type(egui::X11WindowType::Dialog);
+
+    if let Some(pos) = dialogs.legal_notice_initial_pos {
+        builder = builder.with_position(pos);
+    }
+
+    let mut should_close = false;
+    let mut is_focused = false;
+
+    ctx.show_viewport_immediate(legal_notice_viewport_id(), builder, |ui, class| {
+        let notice_ctx = ui.ctx().clone();
+
+        if notice_ctx.input(|i| i.viewport().close_requested()) {
+            should_close = true;
+            return;
+        }
+
+        is_focused = notice_ctx.input(|i| i.viewport().focused == Some(true));
+
+        let dismiss_key = notice_ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            let ctrl = i.modifiers.ctrl;
+            let alt = i.modifiers.alt;
+            let shift = i.modifiers.shift;
+            let no_mods = !cmd && !ctrl && !alt && !shift;
+
+            let close_shortcut =
+                !cfg!(target_os = "macos") && cmd && !alt && !shift && i.key_pressed(Key::W);
+
+            i.key_pressed(Key::Escape) || (no_mods && i.key_pressed(Key::Q)) || close_shortcut
+        });
+
+        if dismiss_key {
+            should_close = true;
+            return;
+        }
+
+        if class == ViewportClass::EmbeddedWindow {
+            show_legal_notice_body(ui, kind);
+            ui.add_space(10.0);
+            ui.separator();
+            if show_close_only_footer(ui) {
+                should_close = true;
+            }
+        } else {
+            Panel::bottom("legal_notice_dialog_footer")
+                .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(16, 10)))
+                .show(ui, |ui| {
+                    if show_close_only_footer(ui) {
+                        should_close = true;
+                    }
+                });
+
+            CentralPanel::default()
+                .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(16, 14)))
+                .show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            show_legal_notice_body(ui, kind);
+                        });
+                });
+        }
+    });
+
+    if should_close {
+        dialogs.close_legal_notice();
+    } else {
+        dialogs.legal_notice_focused = is_focused;
+    }
+}
+
+fn show_legal_notice_body(ui: &mut Ui, kind: LegalNoticeKind) {
+    ui.add(egui::Label::new(kind.body()).wrap());
+    ui.add_space(12.0);
+    let url_label = format!("<{GNU_LICENSES_URL}>");
+    show_wrapped_spans(
+        ui,
+        &[
+            InlineSpan::Text(
+                "You should have received a copy of the GNU General Public License along with \
+                 this program.  If not, see ",
+            ),
+            InlineSpan::Link {
+                label: &url_label,
+                url: GNU_LICENSES_URL,
+            },
+            InlineSpan::Text("."),
+        ],
+    );
+}
+
+enum InlineSpan<'a> {
+    Text(&'a str),
+    Link { label: &'a str, url: &'a str },
+}
+
+fn show_wrapped_spans(ui: &mut Ui, spans: &[InlineSpan<'_>]) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(0.0, 2.0);
+        ui.spacing_mut().interact_size.y = 0.0;
+        for span in spans {
+            match *span {
+                InlineSpan::Text(text) => {
+                    for word in text.split_inclusive(' ') {
+                        ui.label(word);
+                    }
+                }
+                InlineSpan::Link { label, url } => {
+                    ui.hyperlink_to(label, url);
+                }
+            }
+        }
+    });
+}
+
+enum AboutFooterAction {
+    None,
+    OpenLegal(LegalNoticeKind),
+    Close,
 }
 
 fn show_about_header(ui: &mut Ui, texture: &egui::TextureHandle) {
@@ -759,9 +997,44 @@ fn show_about_header(ui: &mut Ui, texture: &egui::TextureHandle) {
             ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
         });
     });
+    ui.add_space(10.0);
+    show_wrapped_spans(
+        ui,
+        &[
+            InlineSpan::Text("Guides is created by and maintained by "),
+            InlineSpan::Link {
+                label: "Dave Pearson",
+                url: "https://www.davep.org/",
+            },
+            InlineSpan::Text("; it is Free Software and can be "),
+            InlineSpan::Link {
+                label: "found on GitHub",
+                url: "https://github.com/davep/guides",
+            },
+            InlineSpan::Text("."),
+        ],
+    );
 }
 
-fn show_about_footer(ui: &mut Ui) -> bool {
+fn show_about_footer(ui: &mut Ui) -> AboutFooterAction {
+    let mut action = AboutFooterAction::None;
+    ui.horizontal(|ui| {
+        if ui.button("Licence").clicked() {
+            action = AboutFooterAction::OpenLegal(LegalNoticeKind::Licence);
+        }
+        if ui.button("Warranty").clicked() {
+            action = AboutFooterAction::OpenLegal(LegalNoticeKind::Warranty);
+        }
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Close").clicked() {
+                action = AboutFooterAction::Close;
+            }
+        });
+    });
+    action
+}
+
+fn show_close_only_footer(ui: &mut Ui) -> bool {
     let mut close_clicked = false;
     ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
         if ui.button("Close").clicked() {
@@ -955,5 +1228,41 @@ mod tests {
             Rect::from_min_size(egui::pos2(-1200.0, 100.0), egui::vec2(800.0, 600.0));
         let left_pos = centered_window_position(left_monitor_parent, egui::vec2(520.0, 560.0));
         assert_eq!(left_pos, egui::pos2(-1060.0, 120.0));
+    }
+
+    #[test]
+    fn legal_notice_kind_and_auxiliary_window_close_routing() {
+        assert_eq!(LegalNoticeKind::Licence.title(), "Licence");
+        assert!(LegalNoticeKind::Licence.body().contains("free software"));
+        assert_eq!(LegalNoticeKind::Warranty.title(), "Warranty");
+        assert!(
+            LegalNoticeKind::Warranty
+                .body()
+                .contains("WITHOUT ANY WARRANTY")
+        );
+
+        let mut dialogs = DialogState {
+            about_open: true,
+            about_focused: false,
+            legal_notice: Some(LegalNoticeKind::Licence),
+            legal_notice_focused: true,
+            ..Default::default()
+        };
+
+        assert!(!dialogs.any_open());
+        assert!(dialogs.has_focused_auxiliary_window());
+
+        // Closing focused auxiliary window closes the focused Licence dialog, leaving About open.
+        assert!(dialogs.close_focused_auxiliary_window());
+        assert!(dialogs.legal_notice.is_none());
+        assert!(!dialogs.legal_notice_focused);
+        assert!(dialogs.about_open);
+
+        // Focusing About and closing again closes About cleanly.
+        dialogs.about_focused = true;
+        assert!(dialogs.has_focused_auxiliary_window());
+        assert!(dialogs.close_focused_auxiliary_window());
+        assert!(!dialogs.about_open);
+        assert!(!dialogs.has_focused_auxiliary_window());
     }
 }
