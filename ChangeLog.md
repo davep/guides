@@ -1,8 +1,8 @@
 # Guides ChangeLog
 
-## Unreleased
+## v0.1.0
 
-**Released: WiP**
+**Released: 2026-12-30**
 
 - Added the ability to close all other tabs.
   ([#8](https://github.com/davep/guides/pull/8))
