@@ -826,7 +826,7 @@ impl GuidesApp {
                     }
                     ui.separator();
                     if ui.button("Preferences...").clicked() {
-                        self.dialogs.preferences_open = true;
+                        self.dialogs.open_preferences(ui.ctx());
                         ui.close();
                     }
                     if ui.button("Quit").clicked() {
@@ -1151,7 +1151,7 @@ impl GuidesApp {
                     self.dialogs.open_about(ctx);
                 }
                 MacMenuCommand::Preferences => {
-                    self.dialogs.preferences_open = true;
+                    self.dialogs.open_preferences(ctx);
                 }
                 MacMenuCommand::Quit => {
                     self.persist_all();

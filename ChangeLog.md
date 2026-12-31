@@ -15,6 +15,8 @@
   ([#18](https://github.com/davep/guides/pull/18))
 - Fixed small icon corruption on macOS.
   ([#19](https://github.com/davep/guides/pull/19))
+- The settings/preferences dialog is now free-floating.
+  ([#21](https://github.com/davep/guides/pull/21))
 
 ## v0.1.0
 
