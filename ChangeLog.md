@@ -13,6 +13,8 @@
   ([#17](https://github.com/davep/guides/pull/17))
 - Fixed double-click opening via Finder on macOS.
   ([#18](https://github.com/davep/guides/pull/18))
+- Fixed small icon corruption on macOS.
+  ([#19](https://github.com/davep/guides/pull/19))
 
 ## v0.1.0
 
