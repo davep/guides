@@ -1,8 +1,8 @@
 # Guides ChangeLog
 
-## Unreleased
+## v0.2.0
 
-**Released: WiP**
+**Released: 2026-12-31**
 
 - Cleaned up the guide credits dialog.
   ([#17](https://github.com/davep/guides/pull/17))
