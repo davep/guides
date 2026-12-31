@@ -6,6 +6,8 @@
 
 - Cleaned up the guide credits dialog.
   ([#15](https://github.com/davep/guides/pull/15))
+- Added guide size and created date to the credits dialog.
+  ([#15](https://github.com/davep/guides/pull/15))
 
 ## v0.1.0
 

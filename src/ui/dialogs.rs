@@ -32,8 +32,8 @@ pub enum BookmarkDialogMode {
     },
 }
 
-const CREDITS_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 340.0);
-const CREDITS_MIN_SIZE: Vec2 = egui::vec2(420.0, 260.0);
+const CREDITS_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 385.0);
+const CREDITS_MIN_SIZE: Vec2 = egui::vec2(420.0, 280.0);
 const ABOUT_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 580.0);
 const ABOUT_MIN_SIZE: Vec2 = egui::vec2(580.0, 400.0);
 const LEGAL_NOTICE_DEFAULT_SIZE: Vec2 = egui::vec2(460.0, 210.0);
@@ -431,6 +431,14 @@ fn show_credits_body(ui: &mut Ui, credits: &GuideCredits) {
 
             ui.strong("File:");
             ui.add(egui::Label::new(credits.path.display().to_string()).wrap());
+            ui.end_row();
+
+            ui.strong("Size:");
+            ui.label(credits.formatted_file_size());
+            ui.end_row();
+
+            ui.strong("Created:");
+            ui.label(credits.formatted_created());
             ui.end_row();
         });
 
