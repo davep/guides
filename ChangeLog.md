@@ -11,6 +11,8 @@
 - Added a button to the guide credits dialog that will reveal the guide in
   the operating system's file manager.
   ([#17](https://github.com/davep/guides/pull/17))
+- Fixed double-click opening via Finder on macOS.
+  ([#18](https://github.com/davep/guides/pull/18))
 
 ## v0.1.0
 

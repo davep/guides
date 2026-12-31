@@ -10,9 +10,18 @@ use guides::icon::{APP_ID, viewport_icon};
 
 fn main() -> eframe::Result {
     #[cfg(target_os = "macos")]
-    guides::ui::macos_menu::disable_automatic_window_tabbing();
+    {
+        guides::ui::macos_menu::disable_automatic_window_tabbing();
+        guides::ui::macos_open_files::install_open_file_handler();
+    }
 
-    let initial_files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let initial_files: Vec<PathBuf> = std::env::args_os()
+        .skip(1)
+        .filter(|arg| {
+            !cfg!(target_os = "macos") || !arg.to_str().is_some_and(|s| s.starts_with("-psn_"))
+        })
+        .map(PathBuf::from)
+        .collect();
 
     let native_options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()

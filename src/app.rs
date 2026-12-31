@@ -32,6 +32,8 @@ use crate::ui::dock::GuideTabViewer;
 use crate::ui::guide_view::{GuideTabState, show_guide_view};
 #[cfg(target_os = "macos")]
 use crate::ui::macos_menu::{MacMenuBar, MacMenuCommand, MenuStateSnapshot};
+#[cfg(target_os = "macos")]
+use crate::ui::macos_open_files;
 use crate::ui::search_panel::{GlobalSearchPanelState, show_search_panel};
 use crate::ui::shortcuts::{handle_global_shortcuts, handle_guide_shortcuts};
 use crate::ui::sidebar::show_sidebar;
@@ -157,7 +159,13 @@ impl GuidesApp {
         }
 
         #[cfg(target_os = "macos")]
-        app.sync_mac_menu();
+        {
+            macos_open_files::attach_repaint_context(&cc.egui_ctx);
+            for path in macos_open_files::take_pending_open_files() {
+                app.open_guide(path, None, None, false);
+            }
+            app.sync_mac_menu();
+        }
 
         app
     }
@@ -1584,7 +1592,21 @@ impl eframe::App for GuidesApp {
 
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
-        self.poll_mac_menu(&ctx, &mut actions);
+        {
+            self.poll_mac_menu(&ctx, &mut actions);
+            let pending_files = macos_open_files::take_pending_open_files();
+            if !pending_files.is_empty() {
+                for path in pending_files {
+                    actions.push(AppAction::OpenGuide {
+                        path,
+                        offset: None,
+                        line: None,
+                        force_new_tab: false,
+                    });
+                }
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            }
+        }
         self.handle_dropped_files(&ctx, &mut actions);
 
         // Allow Esc to dismiss the topmost open modal dialog cleanly.

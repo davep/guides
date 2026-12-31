@@ -5,6 +5,8 @@ pub mod dock;
 pub mod guide_view;
 #[cfg(target_os = "macos")]
 pub mod macos_menu;
+#[cfg(target_os = "macos")]
+pub mod macos_open_files;
 pub mod search_panel;
 pub mod shortcuts;
 pub mod sidebar;
