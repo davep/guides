@@ -33,17 +33,40 @@
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
-            <key>CFBundleTypeExtensions</key>
-            <array>
-                <string>ng</string>
-                <string>NG</string>
-            </array>
             <key>CFBundleTypeIconFile</key>
             <string>Guides.icns</string>
             <key>CFBundleTypeName</key>
             <string>Guide Database</string>
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Default</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>org.davep.norton-guide</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>Guide Database</string>
+            <key>UTTypeIconFile</key>
+            <string>Guides.icns</string>
+            <key>UTTypeIdentifier</key>
+            <string>org.davep.norton-guide</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ng</string>
+                </array>
+            </dict>
         </dict>
     </array>
 </dict>
