@@ -28,15 +28,75 @@ magick "$MASTER" -filter Lanczos \
   \( -clone 0 -resize 256x256 \) \
   -delete 0 -strip "$OUT/guides.ico"
 
-# 3. macOS multi-resolution .icns (standard Apple PNG-in-ICNS format)
+# 3. macOS multi-resolution .icns
+# Note: macOS IconServices/Finder decodes `icp4` (16x16) and `icp5` (32x32) as legacy
+# PackBits pixel data rather than PNG, causing corrupted rainbow static at small sizes.
+# Match Apple's `iconutil` format: premultiplied PackBits ARGB in `ic04`/`ic05` for
+# 16x16 and 32x32, and PNG chunks for all larger / @2x representations.
 python3 - "$MASTER" "$OUT/Guides.icns" <<'EOF'
 import os, struct, subprocess, sys, tempfile
 
 master, dest = sys.argv[1], sys.argv[2]
-entries = [
-    (b"icp4", 16),   # 16x16
+
+def rle_encode_channel(channel: bytes) -> bytes:
+    out = bytearray()
+    i = 0
+    n = len(channel)
+    while i < n:
+        run = 1
+        while i + run < n and channel[i + run] == channel[i] and run < 130:
+            run += 1
+        if run >= 3:
+            out.append(run + 125)
+            out.append(channel[i])
+            i += run
+        else:
+            lit_start = i
+            while i < n and (i - lit_start) < 128:
+                if i + 2 < n and channel[i] == channel[i + 1] == channel[i + 2]:
+                    break
+                i += 1
+            lit = channel[lit_start:i]
+            out.append(len(lit) - 1)
+            out.extend(lit)
+    return bytes(out)
+
+def encode_argb_chunk(size: int, td: str) -> bytes:
+    raw_path = os.path.join(td, f"{size}.rgba")
+    subprocess.run(
+        ["magick", master, "-filter", "Lanczos", "-resize", f"{size}x{size}",
+         "-depth", "8", f"RGBA:{raw_path}"],
+        check=True,
+    )
+    with open(raw_path, "rb") as f:
+        rgba = f.read()
+    if len(rgba) != size * size * 4:
+        raise RuntimeError(f"Unexpected RGBA byte count for {size}x{size}: {len(rgba)}")
+    a = bytearray(size * size)
+    r = bytearray(size * size)
+    g = bytearray(size * size)
+    b = bytearray(size * size)
+    for idx in range(size * size):
+        sr, sg, sb, sa = rgba[idx * 4 : idx * 4 + 4]
+        a[idx] = sa
+        r[idx] = (sr * sa + 127) // 255
+        g[idx] = (sg * sa + 127) // 255
+        b[idx] = (sb * sa + 127) // 255
+    return (
+        b"ARGB"
+        + rle_encode_channel(bytes(a))
+        + rle_encode_channel(bytes(r))
+        + rle_encode_channel(bytes(g))
+        + rle_encode_channel(bytes(b))
+    )
+
+argb_entries = [
+    (b"ic04", 16),   # 16x16 (premultiplied ARGB)
+    (b"ic05", 32),   # 32x32 (premultiplied ARGB)
+]
+
+png_entries = [
     (b"ic11", 32),   # 16x16@2x
-    (b"icp5", 32),   # 32x32
     (b"ic12", 64),   # 32x32@2x
     (b"ic07", 128),  # 128x128
     (b"ic13", 256),  # 128x128@2x
@@ -48,8 +108,12 @@ entries = [
 
 chunks = []
 with tempfile.TemporaryDirectory() as td:
+    for code, size in argb_entries:
+        data = encode_argb_chunk(size, td)
+        chunks.append(code + struct.pack(">I", 8 + len(data)) + data)
+
     cache = {}
-    for code, size in entries:
+    for code, size in png_entries:
         if size not in cache:
             out_png = os.path.join(td, f"{size}.png")
             subprocess.run(
