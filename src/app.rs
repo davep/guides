@@ -641,10 +641,12 @@ impl GuidesApp {
                     self.dirty = true;
                 }
                 AppAction::ShowCredits(credits) => {
-                    self.dialogs.credits = Some(credits);
+                    self.dialogs.open_credits(ctx, credits);
                 }
                 AppAction::ShowCreditsForPath(path) => match Header::open(&path) {
-                    Ok(header) => self.dialogs.credits = Some(GuideCredits::new(path, header)),
+                    Ok(header) => self
+                        .dialogs
+                        .open_credits(ctx, GuideCredits::new(path, header)),
                     Err(err) => self.show_toast(format!("Could not read credits: {err}")),
                 },
                 AppAction::PromptAddBookmark(id) => {
