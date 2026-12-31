@@ -27,7 +27,6 @@ use crate::storage::{
     AppConfig, BookmarkStore, DetachedWindowSnapshot, GuideDirectory, GuideInstanceId,
     SavedDockNode, SessionState, StoragePaths, WindowRect, read_json_or_default, write_json_atomic,
 };
-use crate::ui::AppAction;
 use crate::ui::dialogs::{BookmarkDialogMode, DialogState, show_dialogs};
 use crate::ui::dock::GuideTabViewer;
 use crate::ui::guide_view::{GuideTabState, show_guide_view};
@@ -36,6 +35,7 @@ use crate::ui::macos_menu::{MacMenuBar, MacMenuCommand, MenuStateSnapshot};
 use crate::ui::search_panel::{GlobalSearchPanelState, show_search_panel};
 use crate::ui::shortcuts::{handle_global_shortcuts, handle_guide_shortcuts};
 use crate::ui::sidebar::show_sidebar;
+use crate::ui::{AppAction, reveal_in_file_manager};
 
 /// Runtime descriptor for a detached native OS window hosting a single guide instance.
 struct DetachedWindow {
@@ -641,10 +641,12 @@ impl GuidesApp {
                     self.dirty = true;
                 }
                 AppAction::ShowCredits(credits) => {
-                    self.dialogs.credits = Some(credits);
+                    self.dialogs.open_credits(ctx, credits);
                 }
                 AppAction::ShowCreditsForPath(path) => match Header::open(&path) {
-                    Ok(header) => self.dialogs.credits = Some(GuideCredits::new(path, header)),
+                    Ok(header) => self
+                        .dialogs
+                        .open_credits(ctx, GuideCredits::new(path, header)),
                     Err(err) => self.show_toast(format!("Could not read credits: {err}")),
                 },
                 AppAction::PromptAddBookmark(id) => {
@@ -678,6 +680,11 @@ impl GuidesApp {
                 AppAction::CopyToClipboard { text, label } => {
                     ctx.copy_text(text);
                     self.show_toast(label);
+                }
+                AppAction::RevealInFileManager(path) => {
+                    if let Err(err) = reveal_in_file_manager(&path) {
+                        self.show_toast(format!("Could not open file location: {err}"));
+                    }
                 }
                 AppAction::SaveEntryToFile {
                     suggested_name,

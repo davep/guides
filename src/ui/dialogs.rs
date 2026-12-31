@@ -13,7 +13,7 @@ use crate::render::FontCatalog;
 use crate::render::fonts::GUIDE_FONT_FAMILY;
 use crate::render::palette::{DOS_COLOUR_NAMES, ModernEntryColours, ThemeMode};
 use crate::storage::{AppConfig, BookmarkStore, SidebarSide};
-use crate::ui::AppAction;
+use crate::ui::{AppAction, reveal_in_file_manager_label};
 
 /// State for the Add / Rename Bookmark dialog.
 #[derive(Debug, Clone)]
@@ -31,6 +31,8 @@ pub enum BookmarkDialogMode {
     },
 }
 
+const CREDITS_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 385.0);
+const CREDITS_MIN_SIZE: Vec2 = egui::vec2(420.0, 280.0);
 const ABOUT_DEFAULT_SIZE: Vec2 = egui::vec2(600.0, 580.0);
 const ABOUT_MIN_SIZE: Vec2 = egui::vec2(580.0, 400.0);
 const LEGAL_NOTICE_DEFAULT_SIZE: Vec2 = egui::vec2(460.0, 210.0);
@@ -69,6 +71,11 @@ impl LegalNoticeKind {
     }
 }
 
+/// Stable viewport ID for the free-floating native Guide Credits window.
+pub fn credits_viewport_id() -> ViewportId {
+    ViewportId::from_hash_of("guides_credits_window")
+}
+
 /// Stable viewport ID for the free-floating native "About Guides" window.
 pub fn about_viewport_id() -> ViewportId {
     ViewportId::from_hash_of("guides_about_window")
@@ -83,6 +90,8 @@ pub fn legal_notice_viewport_id() -> ViewportId {
 #[derive(Default)]
 pub struct DialogState {
     pub credits: Option<GuideCredits>,
+    pub credits_focused: bool,
+    credits_initial_pos: Option<Pos2>,
     pub preferences_open: bool,
     pub bookmark: Option<BookmarkDialogMode>,
     pub about_open: bool,
@@ -98,20 +107,16 @@ pub struct DialogState {
 impl DialogState {
     /// True if any in-window modal/auxiliary dialog is currently open.
     ///
-    /// Free-floating non-modal windows (About, Licence/Warranty) are intentionally excluded
-    /// so users can keep them open beside a guide as a reference.
+    /// Free-floating non-modal windows (Guide Credits, About, Licence/Warranty) are
+    /// intentionally excluded so users can keep them open beside a guide as a reference.
     pub fn any_open(&self) -> bool {
-        self.credits.is_some() || self.preferences_open || self.bookmark.is_some()
+        self.preferences_open || self.bookmark.is_some()
     }
 
     /// Close the topmost open in-window dialog on `Esc`. Returns `true` if a dialog was closed.
     pub fn close_topmost(&mut self) -> bool {
         if self.bookmark.is_some() {
             self.bookmark = None;
-            return true;
-        }
-        if self.credits.is_some() {
-            self.credits = None;
             return true;
         }
         if self.preferences_open {
@@ -121,9 +126,11 @@ impl DialogState {
         false
     }
 
-    /// True if a free-floating auxiliary dialog window (About or Licence/Warranty) is focused.
+    /// True if a free-floating auxiliary dialog window (Guide Credits, About, or
+    /// Licence/Warranty) is focused.
     pub fn has_focused_auxiliary_window(&self) -> bool {
         (self.legal_notice.is_some() && self.legal_notice_focused)
+            || (self.credits.is_some() && self.credits_focused)
             || (self.about_open && self.about_focused)
     }
 
@@ -134,11 +141,40 @@ impl DialogState {
             self.close_legal_notice();
             return true;
         }
+        if self.credits.is_some() && self.credits_focused {
+            self.close_credits();
+            return true;
+        }
         if self.about_open && self.about_focused {
             self.close_about();
             return true;
         }
         false
+    }
+
+    /// Open the free-floating Guide Credits window (centered over the active guide window),
+    /// or update its contents/title and raise & focus it if it is already open.
+    pub fn open_credits(&mut self, ctx: &Context, credits: GuideCredits) {
+        let title = credits_window_title(&credits);
+        if self.credits.is_some() {
+            self.credits = Some(credits);
+            ctx.send_viewport_cmd_to(credits_viewport_id(), ViewportCommand::Title(title));
+            ctx.send_viewport_cmd_to(credits_viewport_id(), ViewportCommand::Focus);
+            ctx.request_repaint();
+            return;
+        }
+        self.credits_initial_pos = focused_guide_viewport_outer_rect(ctx)
+            .map(|outer| centered_window_position(outer, CREDITS_DEFAULT_SIZE));
+        self.credits = Some(credits);
+        self.credits_focused = false;
+        ctx.request_repaint();
+    }
+
+    /// Close the free-floating Guide Credits window and reset its transient viewport state.
+    pub fn close_credits(&mut self) {
+        self.credits = None;
+        self.credits_focused = false;
+        self.credits_initial_pos = None;
     }
 
     /// Open the free-floating About window (centered over the parent viewport),
@@ -196,6 +232,26 @@ impl DialogState {
     }
 }
 
+fn credits_window_title(credits: &GuideCredits) -> String {
+    format!("Guide Credits — {}", credits.display_title())
+}
+
+fn focused_guide_viewport_outer_rect(ctx: &Context) -> Option<Rect> {
+    let aux_ids = [
+        about_viewport_id(),
+        legal_notice_viewport_id(),
+        credits_viewport_id(),
+    ];
+    ctx.input(|i| {
+        i.raw
+            .viewports
+            .iter()
+            .find(|(id, info)| !aux_ids.contains(id) && info.focused == Some(true))
+            .and_then(|(_, info)| info.outer_rect)
+            .or_else(|| i.viewport().outer_rect)
+    })
+}
+
 fn centered_window_position(parent_outer: Rect, child_size: Vec2) -> Pos2 {
     egui::pos2(
         parent_outer.center().x - child_size.x * 0.5,
@@ -212,7 +268,7 @@ pub fn show_dialogs(
     font_catalog: &FontCatalog,
     actions: &mut Vec<AppAction>,
 ) {
-    show_credits_dialog(ctx, &mut dialogs.credits, actions);
+    show_credits_dialog(ctx, dialogs, actions);
     show_preferences_dialog(
         ctx,
         &mut dialogs.preferences_open,
@@ -225,74 +281,199 @@ pub fn show_dialogs(
     show_legal_notice_dialog(ctx, dialogs);
 }
 
-fn show_credits_dialog(
-    ctx: &Context,
-    credits_state: &mut Option<GuideCredits>,
-    actions: &mut Vec<AppAction>,
-) {
-    let Some(credits) = credits_state.clone() else {
+enum CreditsFooterAction {
+    None,
+    Copy,
+    RevealFile,
+    Close,
+}
+
+fn show_credits_dialog(ctx: &Context, dialogs: &mut DialogState, actions: &mut Vec<AppAction>) {
+    let Some(credits) = dialogs.credits.clone() else {
+        dialogs.credits_focused = false;
         return;
     };
-    let mut open = true;
-    Window::new(format!("Guide Credits — {}", credits.display_title()))
-        .id(egui::Id::unique("guide_credits_dialog"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_width(520.0)
-        .show(ctx, |ui| {
-            Grid::new("credits_meta_grid")
-                .num_columns(2)
-                .spacing([12.0, 4.0])
+
+    let mut builder = ViewportBuilder::default()
+        .with_app_id(crate::icon::APP_ID)
+        .with_title(credits_window_title(&credits))
+        .with_inner_size(CREDITS_DEFAULT_SIZE)
+        .with_min_inner_size(CREDITS_MIN_SIZE)
+        .with_minimize_button(false)
+        .with_maximize_button(false)
+        .with_resizable(true)
+        .with_taskbar(false)
+        .with_window_type(egui::X11WindowType::Dialog);
+
+    if let Some(pos) = dialogs.credits_initial_pos {
+        builder = builder.with_position(pos);
+    }
+
+    let can_reveal = credits.file_size.is_some();
+    let mut should_close = false;
+    let mut is_focused = false;
+    let mut copy_requested = false;
+    let mut reveal_requested = false;
+
+    ctx.show_viewport_immediate(credits_viewport_id(), builder, |ui, class| {
+        let credits_ctx = ui.ctx().clone();
+
+        if credits_ctx.input(|i| i.viewport().close_requested()) {
+            should_close = true;
+            return;
+        }
+
+        is_focused = credits_ctx.input(|i| i.viewport().focused == Some(true));
+
+        let dismiss_key = credits_ctx.input(|i| {
+            let cmd = i.modifiers.command;
+            let ctrl = i.modifiers.ctrl;
+            let alt = i.modifiers.alt;
+            let shift = i.modifiers.shift;
+            let no_mods = !cmd && !ctrl && !alt && !shift;
+
+            let close_shortcut =
+                !cfg!(target_os = "macos") && cmd && !alt && !shift && i.key_pressed(Key::W);
+
+            i.key_pressed(Key::Escape)
+                || (no_mods && (i.key_pressed(Key::Q) || i.key_pressed(Key::I)))
+                || close_shortcut
+        });
+
+        if dismiss_key {
+            should_close = true;
+            return;
+        }
+
+        if class == ViewportClass::EmbeddedWindow {
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.strong("Title:");
-                    ui.label(credits.display_title());
-                    ui.end_row();
-
-                    ui.strong("Made With:");
-                    ui.label(format!(
-                        "{} ({})",
-                        credits.header.made_with(),
-                        credits.header.magic_string()
-                    ));
-                    ui.end_row();
-
-                    ui.strong("Menus:");
-                    ui.label(credits.header.menu_count().to_string());
-                    ui.end_row();
-
-                    ui.strong("File:");
-                    ui.label(credits.path.display().to_string());
-                    ui.end_row();
+                    show_credits_body(ui, &credits);
+                });
+            ui.add_space(8.0);
+            ui.separator();
+            match show_credits_footer(ui, can_reveal) {
+                CreditsFooterAction::None => {}
+                CreditsFooterAction::Copy => copy_requested = true,
+                CreditsFooterAction::RevealFile => reveal_requested = true,
+                CreditsFooterAction::Close => should_close = true,
+            }
+        } else {
+            Panel::bottom("credits_dialog_footer")
+                .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(16, 10)))
+                .show(ui, |ui| match show_credits_footer(ui, can_reveal) {
+                    CreditsFooterAction::None => {}
+                    CreditsFooterAction::Copy => copy_requested = true,
+                    CreditsFooterAction::RevealFile => reveal_requested = true,
+                    CreditsFooterAction::Close => should_close = true,
                 });
 
-            ui.separator();
-            ui.strong("Credits:");
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            CentralPanel::default()
+                .frame(Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(16, 14)))
+                .show(ui, |ui| {
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            show_credits_body(ui, &credits);
+                        });
+                });
+        }
+    });
+
+    if should_close {
+        dialogs.close_credits();
+    } else {
+        dialogs.credits_focused = is_focused;
+        if copy_requested {
+            actions.push(AppAction::CopyToClipboard {
+                text: credits.credits_text(),
+                label: "Copied guide credits to clipboard".into(),
+            });
+        }
+        if reveal_requested {
+            actions.push(AppAction::RevealInFileManager(credits.path));
+        }
+    }
+}
+
+fn show_credits_body(ui: &mut Ui, credits: &GuideCredits) {
+    Grid::new("credits_meta_grid")
+        .num_columns(2)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.strong("Title:");
+            ui.add(egui::Label::new(credits.display_title()).wrap());
+            ui.end_row();
+
+            ui.strong("Made With:");
+            ui.label(format!(
+                "{} ({})",
+                credits.header.made_with(),
+                credits.header.magic_string()
+            ));
+            ui.end_row();
+
+            ui.strong("Menus:");
+            ui.label(credits.header.menu_count().to_string());
+            ui.end_row();
+
+            ui.strong("File:");
+            ui.add(egui::Label::new(credits.path.display().to_string()).wrap());
+            ui.end_row();
+
+            ui.strong("Size:");
+            ui.label(credits.formatted_file_size());
+            ui.end_row();
+
+            ui.strong("Created:");
+            ui.label(credits.formatted_created());
+            ui.end_row();
+        });
+
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(4.0);
+    ui.strong("Credits:");
+    ui.add_space(4.0);
+
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ScrollArea::horizontal()
+            .id_salt("credits_text_hscroll")
+            .show(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 let font =
                     egui::FontId::new(13.0, egui::FontFamily::Name(GUIDE_FONT_FAMILY.into()));
                 for line in credits.header.credits() {
                     ui.label(RichText::new(line).font(font.clone()));
                 }
             });
+    });
+}
 
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Copy Credits").clicked() {
-                    actions.push(AppAction::CopyToClipboard {
-                        text: credits.credits_text(),
-                        label: "Copied guide credits to clipboard".into(),
-                    });
-                }
-                if ui.button("Close").clicked() {
-                    *credits_state = None;
-                }
-            });
+fn show_credits_footer(ui: &mut Ui, can_reveal: bool) -> CreditsFooterAction {
+    let mut action = CreditsFooterAction::None;
+    ui.horizontal(|ui| {
+        if ui.button("Copy Credits").clicked() {
+            action = CreditsFooterAction::Copy;
+        }
+        if ui
+            .add_enabled(
+                can_reveal,
+                egui::Button::new(reveal_in_file_manager_label()),
+            )
+            .clicked()
+        {
+            action = CreditsFooterAction::RevealFile;
+        }
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Close").clicked() {
+                action = CreditsFooterAction::Close;
+            }
         });
-
-    if !open {
-        *credits_state = None;
-    }
+    });
+    action
 }
 
 fn show_preferences_dialog(
@@ -1263,6 +1444,64 @@ mod tests {
         assert!(dialogs.has_focused_auxiliary_window());
         assert!(dialogs.close_focused_auxiliary_window());
         assert!(!dialogs.about_open);
+        assert!(!dialogs.has_focused_auxiliary_window());
+    }
+
+    fn sample_guide_credits(title: &str) -> GuideCredits {
+        let mut raw = Vec::with_capacity(378);
+        raw.extend_from_slice(&0x474Eu16.to_le_bytes()); // "NG" magic
+        raw.extend_from_slice(&[0u8; 4]);
+        raw.extend_from_slice(&1u16.to_le_bytes()); // 1 menu
+        let mut title_buf = [0u8; 40];
+        let bytes = title.as_bytes();
+        let n = bytes.len().min(40);
+        title_buf[..n].copy_from_slice(&bytes[..n]);
+        raw.extend_from_slice(&title_buf);
+        raw.extend_from_slice(&[0u8; 66 * 5]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.ng");
+        std::fs::write(&path, &raw).unwrap();
+        let header = norton_guide::Header::open(&path).unwrap();
+        GuideCredits::new(PathBuf::from("/tmp/sample.ng"), header)
+    }
+
+    #[test]
+    fn credits_window_is_non_modal_and_routes_auxiliary_close() {
+        let credits = sample_guide_credits("Clipper 5.2");
+        assert_eq!(
+            credits_window_title(&credits),
+            "Guide Credits — Clipper 5.2"
+        );
+
+        let mut dialogs = DialogState {
+            credits: Some(credits),
+            credits_focused: true,
+            credits_initial_pos: Some(egui::pos2(120.0, 140.0)),
+            about_open: true,
+            about_focused: false,
+            ..Default::default()
+        };
+
+        // Non-modal: excluded from in-window modal checks and Esc `close_topmost`.
+        assert!(!dialogs.any_open());
+        assert!(!dialogs.close_topmost());
+        assert!(dialogs.credits.is_some());
+
+        // An in-window dialog still closes via `close_topmost` without affecting Credits.
+        dialogs.preferences_open = true;
+        assert!(dialogs.any_open());
+        assert!(dialogs.close_topmost());
+        assert!(!dialogs.preferences_open);
+        assert!(dialogs.credits.is_some());
+
+        // Focused Credits window is tracked as an auxiliary window and closes cleanly on Cmd+W.
+        assert!(dialogs.has_focused_auxiliary_window());
+        assert!(dialogs.close_focused_auxiliary_window());
+        assert!(dialogs.credits.is_none());
+        assert!(!dialogs.credits_focused);
+        assert!(dialogs.credits_initial_pos.is_none());
+        assert!(dialogs.about_open);
         assert!(!dialogs.has_focused_auxiliary_window());
     }
 }

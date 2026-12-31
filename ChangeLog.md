@@ -1,5 +1,17 @@
 # Guides ChangeLog
 
+## Unreleased
+
+**Released: WiP**
+
+- Cleaned up the guide credits dialog.
+  ([#17](https://github.com/davep/guides/pull/17))
+- Added guide size and created date to the credits dialog.
+  ([#17](https://github.com/davep/guides/pull/17))
+- Added a button to the guide credits dialog that will reveal the guide in
+  the operating system's file manager.
+  ([#17](https://github.com/davep/guides/pull/17))
+
 ## v0.1.0
 
 **Released: 2026-12-30**
