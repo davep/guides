@@ -2,7 +2,6 @@
 //! editable 16-colour DOS palette, monospace font picker), Add/Rename Bookmark, and About.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use egui::{
     CentralPanel, Context, Frame, Grid, Key, Layout, Margin, Panel, Pos2, Rect, RichText,
@@ -14,7 +13,7 @@ use crate::render::FontCatalog;
 use crate::render::fonts::GUIDE_FONT_FAMILY;
 use crate::render::palette::{DOS_COLOUR_NAMES, ModernEntryColours, ThemeMode};
 use crate::storage::{AppConfig, BookmarkStore, SidebarSide};
-use crate::ui::AppAction;
+use crate::ui::{AppAction, reveal_in_file_manager_label};
 
 /// State for the Add / Rename Bookmark dialog.
 #[derive(Debug, Clone)]
@@ -93,7 +92,6 @@ pub struct DialogState {
     pub credits: Option<GuideCredits>,
     pub credits_focused: bool,
     credits_initial_pos: Option<Pos2>,
-    credits_copied_until: Option<Instant>,
     pub preferences_open: bool,
     pub bookmark: Option<BookmarkDialogMode>,
     pub about_open: bool,
@@ -158,7 +156,6 @@ impl DialogState {
     /// or update its contents/title and raise & focus it if it is already open.
     pub fn open_credits(&mut self, ctx: &Context, credits: GuideCredits) {
         let title = credits_window_title(&credits);
-        self.credits_copied_until = None;
         if self.credits.is_some() {
             self.credits = Some(credits);
             ctx.send_viewport_cmd_to(credits_viewport_id(), ViewportCommand::Title(title));
@@ -178,7 +175,6 @@ impl DialogState {
         self.credits = None;
         self.credits_focused = false;
         self.credits_initial_pos = None;
-        self.credits_copied_until = None;
     }
 
     /// Open the free-floating About window (centered over the parent viewport),
@@ -288,6 +284,7 @@ pub fn show_dialogs(
 enum CreditsFooterAction {
     None,
     Copy,
+    RevealFile,
     Close,
 }
 
@@ -296,14 +293,6 @@ fn show_credits_dialog(ctx: &Context, dialogs: &mut DialogState, actions: &mut V
         dialogs.credits_focused = false;
         return;
     };
-
-    let now = Instant::now();
-    let copied_remaining = dialogs
-        .credits_copied_until
-        .and_then(|until| until.checked_duration_since(now));
-    if copied_remaining.is_none() {
-        dialogs.credits_copied_until = None;
-    }
 
     let mut builder = ViewportBuilder::default()
         .with_app_id(crate::icon::APP_ID)
@@ -320,9 +309,11 @@ fn show_credits_dialog(ctx: &Context, dialogs: &mut DialogState, actions: &mut V
         builder = builder.with_position(pos);
     }
 
+    let can_reveal = credits.file_size.is_some();
     let mut should_close = false;
     let mut is_focused = false;
     let mut copy_requested = false;
+    let mut reveal_requested = false;
 
     ctx.show_viewport_immediate(credits_viewport_id(), builder, |ui, class| {
         let credits_ctx = ui.ctx().clone();
@@ -354,12 +345,6 @@ fn show_credits_dialog(ctx: &Context, dialogs: &mut DialogState, actions: &mut V
             return;
         }
 
-        if let Some(remaining) = copied_remaining {
-            credits_ctx.request_repaint_after(remaining);
-        }
-
-        let show_copied = copied_remaining.is_some();
-
         if class == ViewportClass::EmbeddedWindow {
             ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -368,17 +353,19 @@ fn show_credits_dialog(ctx: &Context, dialogs: &mut DialogState, actions: &mut V
                 });
             ui.add_space(8.0);
             ui.separator();
-            match show_credits_footer(ui, show_copied) {
+            match show_credits_footer(ui, can_reveal) {
                 CreditsFooterAction::None => {}
                 CreditsFooterAction::Copy => copy_requested = true,
+                CreditsFooterAction::RevealFile => reveal_requested = true,
                 CreditsFooterAction::Close => should_close = true,
             }
         } else {
             Panel::bottom("credits_dialog_footer")
                 .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(16, 10)))
-                .show(ui, |ui| match show_credits_footer(ui, show_copied) {
+                .show(ui, |ui| match show_credits_footer(ui, can_reveal) {
                     CreditsFooterAction::None => {}
                     CreditsFooterAction::Copy => copy_requested = true,
+                    CreditsFooterAction::RevealFile => reveal_requested = true,
                     CreditsFooterAction::Close => should_close = true,
                 });
 
@@ -403,7 +390,9 @@ fn show_credits_dialog(ctx: &Context, dialogs: &mut DialogState, actions: &mut V
                 text: credits.credits_text(),
                 label: "Copied guide credits to clipboard".into(),
             });
-            dialogs.credits_copied_until = Some(Instant::now() + Duration::from_secs(3));
+        }
+        if reveal_requested {
+            actions.push(AppAction::RevealInFileManager(credits.path));
         }
     }
 }
@@ -463,15 +452,20 @@ fn show_credits_body(ui: &mut Ui, credits: &GuideCredits) {
     });
 }
 
-fn show_credits_footer(ui: &mut Ui, show_copied: bool) -> CreditsFooterAction {
+fn show_credits_footer(ui: &mut Ui, can_reveal: bool) -> CreditsFooterAction {
     let mut action = CreditsFooterAction::None;
     ui.horizontal(|ui| {
         if ui.button("Copy Credits").clicked() {
             action = CreditsFooterAction::Copy;
         }
-        if show_copied {
-            ui.add_space(6.0);
-            ui.weak("Copied to clipboard");
+        if ui
+            .add_enabled(
+                can_reveal,
+                egui::Button::new(reveal_in_file_manager_label()),
+            )
+            .clicked()
+        {
+            action = CreditsFooterAction::RevealFile;
         }
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Close").clicked() {
@@ -1484,7 +1478,6 @@ mod tests {
             credits: Some(credits),
             credits_focused: true,
             credits_initial_pos: Some(egui::pos2(120.0, 140.0)),
-            credits_copied_until: Some(Instant::now() + Duration::from_secs(3)),
             about_open: true,
             about_focused: false,
             ..Default::default()
@@ -1508,7 +1501,6 @@ mod tests {
         assert!(dialogs.credits.is_none());
         assert!(!dialogs.credits_focused);
         assert!(dialogs.credits_initial_pos.is_none());
-        assert!(dialogs.credits_copied_until.is_none());
         assert!(dialogs.about_open);
         assert!(!dialogs.has_focused_auxiliary_window());
     }
