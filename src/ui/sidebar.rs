@@ -182,9 +182,8 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
                             .color(ui.visuals().warn_fg_color)
                     };
 
-                    let resp = ui
-                        .add(egui::Button::selectable(false, label_text).truncate())
-                        .on_hover_text(format!("{filename}\n{}", path.display()));
+                    let resp = ui.add(egui::Button::selectable(false, label_text).truncate());
+                    show_delayed_sidebar_tooltip(&resp, format!("{filename}\n{}", path.display()));
 
                     if resp.clicked() {
                         let new_tab = ui.input(|i| i.modifiers.shift || i.modifiers.command);
@@ -305,14 +304,17 @@ fn show_bookmarks_tab(
             ui.set_min_width(0.0);
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                 for bm in items {
-                    let resp = ui
-                        .add(egui::Button::selectable(false, RichText::new(&bm.name)).truncate())
-                        .on_hover_text(format!(
+                    let resp =
+                        ui.add(egui::Button::selectable(false, RichText::new(&bm.name)).truncate());
+                    show_delayed_sidebar_tooltip(
+                        &resp,
+                        format!(
                             "{}\nOffset: 0x{:X}\n{}",
                             bm.guide_title,
                             bm.entry_offset,
                             bm.guide_path.display()
-                        ));
+                        ),
+                    );
 
                     if resp.clicked() {
                         let new_tab = ui.input(|i| i.modifiers.shift || i.modifiers.command);
@@ -364,4 +366,124 @@ fn show_bookmarks_tab(
                 }
             });
         });
+}
+
+/// Show a tooltip for a sidebar list row that always requires a fresh `tooltip_delay`
+/// hover pause when moving from another item, ignoring `egui`'s global `tooltip_grace_time`.
+fn show_delayed_sidebar_tooltip(resp: &egui::Response, text: impl Into<egui::WidgetText>) {
+    if !egui::Tooltip::should_show_tooltip(resp, false) {
+        if resp.hovered()
+            && !resp.is_tooltip_open()
+            && !egui::Popup::is_any_open(&resp.ctx)
+            && egui::Tooltip::seconds_since_last_tooltip(&resp.ctx) == 0.0
+        {
+            // Another row's tooltip just closed on this pass; run one more frame so
+            // `should_show_tooltip` sees the cleared state and schedules the fresh delay.
+            resp.ctx.request_repaint();
+        }
+        return;
+    }
+
+    let (only_when_still, tooltip_delay) = {
+        let style = resp.ctx.global_style();
+        (
+            style.interaction.show_tooltips_only_when_still,
+            style.interaction.tooltip_delay,
+        )
+    };
+
+    let (pointer_is_still, is_scrolling, time_since_last_interaction) = resp.ctx.input(|i| {
+        let since_interaction = i
+            .time_since_last_scroll()
+            .min(i.pointer.time_since_last_movement())
+            .min(i.pointer.time_since_last_click());
+        (i.pointer.is_still(), i.is_scrolling(), since_interaction)
+    });
+
+    if let Some(wait_secs) = delayed_tooltip_wait_secs(
+        resp.is_tooltip_open(),
+        only_when_still,
+        pointer_is_still,
+        is_scrolling,
+        tooltip_delay,
+        time_since_last_interaction,
+    ) {
+        if wait_secs > 0.0 {
+            resp.ctx.request_repaint_after_secs(wait_secs);
+        } else {
+            resp.ctx.request_repaint();
+        }
+        return;
+    }
+
+    let text = text.into();
+    egui::Tooltip::for_widget(resp).show(|ui| {
+        ui.set_max_width(ui.spacing().tooltip_width);
+        ui.add(egui::Label::new(text));
+    });
+}
+
+/// Decide whether a sidebar list tooltip (with no cross-widget grace period) should wait
+/// before appearing.
+///
+/// Returns `None` if the tooltip may be shown now, `Some(0.0)` while the pointer is still
+/// moving/scrolling, or `Some(secs)` with the remaining hover delay.
+fn delayed_tooltip_wait_secs(
+    is_our_tooltip_open: bool,
+    only_when_still: bool,
+    pointer_is_still: bool,
+    is_scrolling: bool,
+    tooltip_delay: f32,
+    time_since_last_interaction: f32,
+) -> Option<f32> {
+    if is_our_tooltip_open {
+        return None;
+    }
+    if only_when_still && (!pointer_is_still || is_scrolling) {
+        return Some(0.0);
+    }
+    let remaining = tooltip_delay - time_since_last_interaction;
+    if remaining > 0.0 {
+        Some(remaining)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed_sidebar_tooltip_requires_fresh_hover_pause_on_new_item() {
+        // Already open on the same item -> stays visible immediately.
+        assert_eq!(
+            delayed_tooltip_wait_secs(true, true, false, false, 0.5, 0.0),
+            None
+        );
+
+        // New item while mouse is still moving -> waits for mouse to stop.
+        assert_eq!(
+            delayed_tooltip_wait_secs(false, true, false, false, 0.5, 0.0),
+            Some(0.0)
+        );
+
+        // New item while scrolling -> waits for scrolling to stop.
+        assert_eq!(
+            delayed_tooltip_wait_secs(false, true, true, true, 0.5, 0.0),
+            Some(0.0)
+        );
+
+        // New item with stationary pointer before delay elapses -> waits remaining delay.
+        assert_eq!(
+            delayed_tooltip_wait_secs(false, true, true, false, 0.5, 0.2),
+            Some(0.3)
+        );
+
+        // New item after full tooltip_delay with stationary pointer -> shows tooltip.
+        assert_eq!(
+            delayed_tooltip_wait_secs(false, true, true, false, 0.5, 0.5),
+            None
+        );
+    }
 }

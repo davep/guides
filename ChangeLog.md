@@ -17,6 +17,8 @@
   ([#19](https://github.com/davep/guides/pull/19))
 - The settings/preferences dialog is now free-floating.
   ([#21](https://github.com/davep/guides/pull/21))
+- Tooltips in the sidebar are now less sticky.
+  ([#22](https://github.com/davep/guides/pull/22))
 
 ## v0.1.0
 
