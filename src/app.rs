@@ -160,6 +160,7 @@ impl GuidesApp {
 
         #[cfg(target_os = "macos")]
         {
+            crate::render::platform_style::install_system_colors_observer(&cc.egui_ctx);
             macos_open_files::attach_repaint_context(&cc.egui_ctx);
             for path in macos_open_files::take_pending_open_files() {
                 app.open_guide(path, None, None, false);
@@ -1593,6 +1594,9 @@ impl eframe::App for GuidesApp {
         let mut actions = Vec::new();
         #[cfg(target_os = "macos")]
         {
+            if crate::render::platform_style::take_system_colors_changed() {
+                apply_platform_style(&ctx);
+            }
             self.poll_mac_menu(&ctx, &mut actions);
             let pending_files = macos_open_files::take_pending_open_files();
             if !pending_files.is_empty() {

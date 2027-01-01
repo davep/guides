@@ -2,6 +2,7 @@
 
 use egui::{RichText, ScrollArea, Ui};
 
+use crate::render::paint_text_edit_focus_ring;
 use crate::storage::{
     AppConfig, BookmarkStore, DirectorySort, GuideDirectory, GuideInstanceId, SidebarSide,
     SidebarTab,
@@ -127,6 +128,7 @@ fn show_directory_tab(ui: &mut Ui, directory: &mut GuideDirectory, actions: &mut
                 [field_width, ui.spacing().interact_size.y],
                 egui::TextEdit::singleline(&mut directory.filter).hint_text("Filter guides..."),
             );
+            paint_text_edit_focus_ring(ui, &resp);
             if resp.changed() {
                 actions.push(AppAction::MarkDirty);
             }
@@ -277,6 +279,7 @@ fn show_bookmarks_tab(
                 [field_width, ui.spacing().interact_size.y],
                 egui::TextEdit::singleline(&mut bookmarks.filter).hint_text("Filter bookmarks..."),
             );
+            paint_text_edit_focus_ring(ui, &resp);
             if resp.changed() {
                 actions.push(AppAction::MarkDirty);
             }
