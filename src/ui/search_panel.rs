@@ -3,7 +3,9 @@
 
 use egui::{Key, Layout, ProgressBar, ScrollArea, Sense, Ui, Vec2};
 
-use crate::render::{GuideRenderStyle, build_line_layout_job, parse_ng_line};
+use crate::render::{
+    GuideRenderStyle, build_line_layout_job, paint_text_edit_focus_ring, parse_ng_line,
+};
 use crate::search::{SearchHit, SearchManager};
 use crate::storage::{AppConfig, GlobalSearchSnapshot};
 use crate::ui::AppAction;
@@ -79,6 +81,7 @@ pub fn show_search_panel(
                         .desired_width(240.0)
                         .hint_text("Search guides..."),
                 );
+                paint_text_edit_focus_ring(ui, &resp);
                 if panel_state.request_focus {
                     resp.request_focus();
                     panel_state.request_focus = false;

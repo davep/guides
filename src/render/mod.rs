@@ -12,4 +12,4 @@ pub use palette::{
     ClassicColourRoles, DEFAULT_DOS_PALETTE, DosPalette, ModernEntryColours,
     SearchHighlightColours, ThemeMode, tint_for_hover,
 };
-pub use platform_style::apply_platform_style;
+pub use platform_style::{apply_platform_style, paint_text_edit_focus_ring};

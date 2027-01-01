@@ -6,6 +6,8 @@
 
 - Improved the cosmetics of the guide menus.
   ([#27](https://github.com/davep/guides/pull/27))
+- Improved the cosmetics of various menus and drop-downs.
+  ([#29](https://github.com/davep/guides/pull/29))
 
 ## v0.2.0
 

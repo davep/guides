@@ -9,9 +9,9 @@ use egui::{
 };
 
 use crate::guide_engine::GuideCredits;
-use crate::render::FontCatalog;
 use crate::render::fonts::GUIDE_FONT_FAMILY;
 use crate::render::palette::{DOS_COLOUR_NAMES, ModernEntryColours, ThemeMode};
+use crate::render::{FontCatalog, paint_text_edit_focus_ring};
 use crate::storage::{AppConfig, BookmarkStore, SidebarSide};
 use crate::ui::{AppAction, reveal_in_file_manager_label};
 
@@ -950,6 +950,7 @@ fn show_bookmark_dialog(
                     ui.label("Bookmark name:");
                     let resp =
                         ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                    paint_text_edit_focus_ring(ui, &resp);
                     if resp.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         commit = true;
                     }
@@ -958,6 +959,7 @@ fn show_bookmark_dialog(
                     ui.label("New bookmark name:");
                     let resp =
                         ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                    paint_text_edit_focus_ring(ui, &resp);
                     if resp.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         commit = true;
                     }

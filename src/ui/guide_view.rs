@@ -16,7 +16,7 @@ use norton_guide::entry::Link;
 use crate::guide_engine::{
     EntryKind, GuideCredits, LoadedEntry, NavHistory, NavPoint, display_title,
 };
-use crate::render::{GuideRenderStyle, build_line_layout_job};
+use crate::render::{GuideRenderStyle, build_line_layout_job, paint_text_edit_focus_ring};
 use crate::search::{EntryMatch, TextMatcher};
 use crate::storage::{AppConfig, GuideInstanceId, GuideSessionSnapshot, InEntryFindSnapshot};
 use crate::ui::AppAction;
@@ -1261,6 +1261,7 @@ fn show_inline_find_bar(
                         .desired_width(200.0)
                         .hint_text("Search current entry..."),
                 );
+                paint_text_edit_focus_ring(ui, &resp);
                 if tab.find.request_focus {
                     resp.request_focus();
                     let char_len = tab.find.query.chars().count();
