@@ -93,8 +93,6 @@ pub struct GuideTabState {
     pub menu_nav: Option<MenuNavState>,
     /// Keyboard-navigable See Also popup state (highlighted item index).
     pub see_also_nav: Option<usize>,
-    /// Ensures newly opened popups scroll the highlighted item into view.
-    pub popup_scroll_to_selected: bool,
     /// Keeps track of the last rendered entry offset so find highlights stay synced.
     last_matched_offset: Option<u64>,
 }
@@ -127,7 +125,6 @@ impl GuideTabState {
             find: InEntryFindState::default(),
             menu_nav: None,
             see_also_nav: None,
-            popup_scroll_to_selected: false,
             last_matched_offset: None,
         };
         state.reload(offset, line);
@@ -152,7 +149,6 @@ impl GuideTabState {
             find: InEntryFindState::from_snapshot(snap.find),
             menu_nav: None,
             see_also_nav: None,
-            popup_scroll_to_selected: false,
             last_matched_offset: None,
         };
         state.reload(snap.current_offset, snap.selected_line);
@@ -551,7 +547,6 @@ impl GuideTabState {
                 menu_index: 0,
                 item_index: 0,
             });
-            self.popup_scroll_to_selected = true;
         }
     }
 
@@ -568,7 +563,6 @@ impl GuideTabState {
             let next = (nav.menu_index as isize + delta).rem_euclid(count as isize) as usize;
             nav.menu_index = next;
             nav.item_index = 0;
-            self.popup_scroll_to_selected = true;
         }
     }
 
@@ -583,7 +577,6 @@ impl GuideTabState {
         }
         if let Some(nav) = &mut self.menu_nav {
             nav.item_index = (nav.item_index as isize + delta).rem_euclid(count as isize) as usize;
-            self.popup_scroll_to_selected = true;
         }
     }
 
@@ -619,7 +612,6 @@ impl GuideTabState {
         if has_items {
             self.menu_nav = None;
             self.see_also_nav = Some(0);
-            self.popup_scroll_to_selected = true;
         }
     }
 
@@ -637,7 +629,6 @@ impl GuideTabState {
             return;
         }
         *idx = (*idx as isize + delta).rem_euclid(count as isize) as usize;
-        self.popup_scroll_to_selected = true;
     }
 
     /// Activate item `item_index` (or the currently highlighted item) in the open See Also popup.
@@ -729,7 +720,6 @@ pub fn show_guide_view(
                                     menu_index: idx,
                                     item_index: 0,
                                 });
-                                tab.popup_scroll_to_selected = true;
                                 active_menu_anchor = Some(resp.rect);
                             }
                         } else if resp.hovered() && tab.menu_nav.is_some() && !is_open {
@@ -738,7 +728,6 @@ pub fn show_guide_view(
                                 menu_index: idx,
                                 item_index: 0,
                             });
-                            tab.popup_scroll_to_selected = true;
                             active_menu_anchor = Some(resp.rect);
                         }
                     }
@@ -903,9 +892,7 @@ pub fn show_guide_view(
             menu.title(),
             &labels,
             nav.item_index,
-            &mut tab.popup_scroll_to_selected,
             menu_bar_clicked,
-            true,
         );
         match outcome {
             PopupOutcome::None => {}
@@ -937,9 +924,7 @@ pub fn show_guide_view(
             "See Also",
             &labels,
             selected_idx,
-            &mut tab.popup_scroll_to_selected,
             see_also_button_clicked,
-            false,
         );
         match outcome {
             PopupOutcome::None => {}
@@ -1368,7 +1353,6 @@ enum PopupOutcome {
     Dismissed,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn show_keyboard_popup(
     ctx: &egui::Context,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
@@ -1376,9 +1360,7 @@ fn show_keyboard_popup(
     header: &str,
     items: &[String],
     selected_idx: usize,
-    scroll_to_selected: &mut bool,
     opened_by_click_this_frame: bool,
-    scrollable: bool,
 ) -> PopupOutcome {
     let mut outcome = PopupOutcome::None;
     let area_resp = egui::Area::new(egui::Id::unique(id_salt))
@@ -1399,43 +1381,26 @@ fn show_keyboard_popup(
                     });
                     ui.separator();
 
-                    let mut render_items = |ui: &mut Ui| {
-                        ui.with_layout(Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                            for (idx, label) in items.iter().enumerate() {
-                                let is_selected = idx == selected_idx;
-                                let display = if idx < 9 {
-                                    format!("{}. {label}", idx + 1)
-                                } else {
-                                    format!("   {label}")
-                                };
-                                let resp = ui
-                                    .add(egui::Button::selectable(is_selected, display).truncate());
-                                if is_selected && *scroll_to_selected {
-                                    if scrollable {
-                                        resp.scroll_to_me(None);
-                                    }
-                                    *scroll_to_selected = false;
-                                }
-                                if resp.clicked() {
-                                    outcome = PopupOutcome::Selected(idx);
-                                } else if resp.hovered()
-                                    && !is_selected
-                                    && matches!(outcome, PopupOutcome::None)
-                                {
-                                    outcome = PopupOutcome::Hovered(idx);
-                                }
+                    ui.with_layout(Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                        for (idx, label) in items.iter().enumerate() {
+                            let is_selected = idx == selected_idx;
+                            let display = if idx < 9 {
+                                format!("{}. {label}", idx + 1)
+                            } else {
+                                format!("   {label}")
+                            };
+                            let resp =
+                                ui.add(egui::Button::selectable(is_selected, display).truncate());
+                            if resp.clicked() {
+                                outcome = PopupOutcome::Selected(idx);
+                            } else if resp.hovered()
+                                && !is_selected
+                                && matches!(outcome, PopupOutcome::None)
+                            {
+                                outcome = PopupOutcome::Hovered(idx);
                             }
-                        });
-                    };
-
-                    if scrollable {
-                        ScrollArea::vertical()
-                            .max_height(320.0)
-                            .auto_shrink([false, true])
-                            .show(ui, render_items);
-                    } else {
-                        render_items(ui);
-                    }
+                        }
+                    });
                 });
         });
 
@@ -1504,7 +1469,6 @@ mod tests {
             find: InEntryFindState::default(),
             menu_nav: None,
             see_also_nav: None,
-            popup_scroll_to_selected: false,
             last_matched_offset: None,
         }
     }
@@ -1570,5 +1534,60 @@ mod tests {
 
         tab.page_up();
         assert_eq!(tab.selected_line, Some(0)); // clamped at start
+    }
+
+    #[test]
+    fn keyboard_popup_fits_all_items_and_resizes_across_menus() {
+        let ctx = egui::Context::default();
+        let popup_id = egui::Id::unique(("guide_menu_popup", GuideInstanceId(1)));
+        let anchor = Pos2::new(16.0, 28.0);
+        let input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 900.0))),
+            ..Default::default()
+        };
+
+        let render_popup = |header: &str, items: &[String]| -> Rect {
+            // Run two frames so egui::Area settles its measured content size.
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(input(), |ui| {
+                    show_keyboard_popup(
+                        ui.ctx(),
+                        ("guide_menu_popup", GuideInstanceId(1)),
+                        anchor,
+                        header,
+                        items,
+                        0,
+                        false,
+                    );
+                });
+                output.textures_delta.clear();
+            }
+            ctx.memory(|m| m.area_rect(popup_id))
+                .expect("popup area rect should be recorded")
+        };
+
+        let short_items: Vec<String> = (1..=3).map(|i| format!("Item {i}")).collect();
+        let tall_items: Vec<String> = (1..=20)
+            .map(|i| format!("Menu Option Number {i}"))
+            .collect();
+
+        let short_rect = render_popup("Short", &short_items);
+        let tall_rect = render_popup("Tall", &tall_items);
+        let shrunk_rect = render_popup("Short", &short_items);
+
+        // Tall menu with 20 items must expand past the old 320px scroll cap rather than scrolling.
+        assert!(
+            tall_rect.height() > 360.0,
+            "expected 20-item popup to expand past 320px without scrolling, got {:?}",
+            tall_rect
+        );
+        // Switching back to a 3-item menu must shrink back to fit its content.
+        assert!(
+            (shrunk_rect.height() - short_rect.height()).abs() < 1.0,
+            "expected popup height to shrink back from {:?} to {:?}, got {:?}",
+            tall_rect,
+            short_rect,
+            shrunk_rect
+        );
     }
 }

@@ -386,7 +386,6 @@ fn handle_popup_keys(ctx: &Context, tab: &mut GuideTabState, actions: &mut Vec<A
             if i.key_pressed(Key::Home) || (no_mods && i.key_pressed(Key::G)) {
                 if let Some(nav) = &mut tab.menu_nav {
                     nav.item_index = 0;
-                    tab.popup_scroll_to_selected = true;
                 }
                 return;
             }
@@ -397,7 +396,6 @@ fn handle_popup_keys(ctx: &Context, tab: &mut GuideTabState, actions: &mut Vec<A
                         && let Some(nav) = &mut tab.menu_nav
                     {
                         nav.item_index = count - 1;
-                        tab.popup_scroll_to_selected = true;
                     }
                 }
                 return;
@@ -425,7 +423,6 @@ fn handle_popup_keys(ctx: &Context, tab: &mut GuideTabState, actions: &mut Vec<A
             }
             if i.key_pressed(Key::Home) || (no_mods && i.key_pressed(Key::G)) {
                 tab.see_also_nav = Some(0);
-                tab.popup_scroll_to_selected = true;
                 return;
             }
             if i.key_pressed(Key::End) || (i.modifiers.shift && i.key_pressed(Key::G)) {
@@ -433,7 +430,6 @@ fn handle_popup_keys(ctx: &Context, tab: &mut GuideTabState, actions: &mut Vec<A
                     && count > 0
                 {
                     tab.see_also_nav = Some(count - 1);
-                    tab.popup_scroll_to_selected = true;
                 }
                 return;
             }
