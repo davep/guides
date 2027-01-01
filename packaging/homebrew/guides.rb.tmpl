@@ -14,6 +14,8 @@ cask "guides" do
         args: ["-dr", "com.apple.quarantine", "{{appdir}}/Guides.app"]
   end
 
+  uninstall quit: "org.davep.guides"
+
   zap trash: [
     "~/Library/Application Support/org.davep.guides",
     "~/Library/Caches/org.davep.guides",
