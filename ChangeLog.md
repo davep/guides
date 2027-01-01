@@ -1,5 +1,12 @@
 # Guides ChangeLog
 
+## Unreleased
+
+**Released: WiP**
+
+- Improved the cosmetics of the guide menus.
+  ([#27](https://github.com/davep/guides/pull/27))
+
 ## v0.2.0
 
 **Released: 2026-12-31**
