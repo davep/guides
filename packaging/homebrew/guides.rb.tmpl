@@ -9,18 +9,9 @@ cask "guides" do
 
   app "Guides.app"
 
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-dr", "com.apple.quarantine", "#{appdir}/Guides.app"],
-                   sudo: false
-
-    lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-    if File.executable?(lsregister)
-      system_command lsregister,
-                     args: ["-f", "#{appdir}/Guides.app"],
-                     sudo: false,
-                     must_succeed: false
-    end
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args: ["-dr", "com.apple.quarantine", "{{appdir}}/Guides.app"]
   end
 
   zap trash: [
